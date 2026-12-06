@@ -86,6 +86,22 @@
     return Math.max(min, Math.min(max, value));
   }
 
+  function drawRoundedRect(ctx, x, y, width, height, radius) {
+    if (typeof ctx.roundRect === "function") {
+      ctx.beginPath();
+      ctx.roundRect(x, y, width, height, radius);
+      return;
+    }
+    const r = Math.min(radius, width / 2, height / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + width, y, x + width, y + height, r);
+    ctx.arcTo(x + width, y + height, x, y + height, r);
+    ctx.arcTo(x, y + height, x, y, r);
+    ctx.arcTo(x, y, x + width, y, r);
+    ctx.closePath();
+  }
+
   class Sprite {
     constructor({ x = 0, y = 0, width = 32, height = 32, color = "#38bdf8", label = "" } = {}) {
       this.x = x;
@@ -248,6 +264,133 @@
     }
   }
 
+  class Player extends Sprite {
+    constructor({ x = 0, y = 0, width = 32, height = 32, speed = 240 } = {}) {
+      super({
+        x,
+        y,
+        width,
+        height,
+        color: "#38bdf8",
+        label: "GUARD"
+      });
+      this.speed = speed;
+      this.facingAngle = 0;
+      this.walkCycle = 0;
+      this.isMoving = false;
+    }
+
+    reset(x, y) {
+      this.x = x;
+      this.y = y;
+      this.vx = 0;
+      this.vy = 0;
+      this.facingAngle = 0;
+      this.walkCycle = 0;
+      this.isMoving = false;
+      this.touchingBoundary = false;
+      this.touchingObstacle = false;
+    }
+
+    setInputVector(moveX, moveY) {
+      if (moveX === 0 && moveY === 0) {
+        this.vx = 0;
+        this.vy = 0;
+        this.isMoving = false;
+        return;
+      }
+
+      const magnitude = Math.hypot(moveX, moveY);
+      const normX = moveX / magnitude;
+      const normY = moveY / magnitude;
+
+      this.vx = normX * this.speed;
+      this.vy = normY * this.speed;
+      this.facingAngle = Math.atan2(normY, normX);
+      this.isMoving = true;
+    }
+
+    update(dt, bounds = GAME_CONFIG.bounds, obstacles = []) {
+      if (this.isMoving) {
+        this.walkCycle += dt * 12;
+      } else {
+        this.walkCycle = 0;
+      }
+
+      super.update(dt, bounds, obstacles);
+      // Enforce strict boundary containment as a post-collision invariant
+      const preClampX = this.x;
+      const preClampY = this.y;
+      this.constrainToBounds(bounds);
+      if (preClampX !== this.x || preClampY !== this.y) {
+        this.touchingBoundary = true;
+      }
+    }
+
+    draw(ctx) {
+      if (!this.active) return;
+
+      const cx = this.x + this.width / 2;
+      const cy = this.y + this.height / 2;
+      const stride = this.isMoving ? Math.sin(this.walkCycle) * 3.5 : 0;
+
+      ctx.save();
+      ctx.translate(cx, cy);
+
+      // Soft ground shadow
+      ctx.fillStyle = "rgba(0, 0, 0, 0.4)";
+      ctx.beginPath();
+      ctx.ellipse(2, 4, this.width * 0.44, this.height * 0.4, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.rotate(this.facingAngle);
+
+      // Subtle directional headlamp / sensor cone
+      const coneGrad = ctx.createRadialGradient(8, 0, 2, 10, 0, 38);
+      coneGrad.addColorStop(0, "rgba(125, 211, 252, 0.24)");
+      coneGrad.addColorStop(1, "rgba(56, 189, 248, 0)");
+      ctx.fillStyle = coneGrad;
+      ctx.beginPath();
+      ctx.moveTo(8, 0);
+      ctx.arc(8, 0, 38, -0.42, 0.42);
+      ctx.closePath();
+      ctx.fill();
+
+      // Animated boots / stride pads
+      ctx.fillStyle = "#0f172a";
+      ctx.fillRect(-4 + stride, -11, 9, 5);
+      ctx.fillRect(-4 - stride, 6, 9, 5);
+
+      // Tactical torso / shoulders
+      ctx.fillStyle = "#0f172a";
+      ctx.strokeStyle = this.touchingBoundary ? "#fbbf24" : "#38bdf8";
+      ctx.lineWidth = 2;
+      drawRoundedRect(ctx, -11, -12, 20, 24, 6);
+      ctx.fill();
+      ctx.stroke();
+
+      // Shoulder armor accents
+      ctx.fillStyle = "#1d4ed8";
+      ctx.fillRect(-7, -10, 8, 5);
+      ctx.fillRect(-7, 5, 8, 5);
+
+      // Helmet & glowing security visor facing forward (+X)
+      ctx.fillStyle = "#1e293b";
+      ctx.beginPath();
+      ctx.arc(1, 0, 8.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "#38bdf8";
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      ctx.fillStyle = "#7dd3fc";
+      drawRoundedRect(ctx, 4, -5, 5, 10, 2);
+      ctx.fill();
+
+      ctx.restore();
+    }
+  }
+
   class SecurityShiftGame {
     constructor(canvas) {
       this.canvas = canvas;
@@ -268,7 +411,7 @@
         viewportInfo: document.getElementById("viewport-info")
       };
 
-      this.keys = new Set();
+      this.activeCodes = new Set();
       this.lastTimestamp = 0;
       this.scanOffset = this.bounds.top;
 
@@ -286,13 +429,12 @@
       };
 
       this.playerSpeed = 240;
-      this.player = new Sprite({
+      this.player = new Player({
         x: 0,
         y: 0,
         width: 32,
         height: 32,
-        color: "#38bdf8",
-        label: "GUARD"
+        speed: this.playerSpeed
       });
 
       this.startZone = null;
@@ -326,12 +468,9 @@
     }
 
     resetPlayerToStart() {
-      this.player.x = this.startZone.x + (this.startZone.width - this.player.width) / 2;
-      this.player.y = this.startZone.y + (this.startZone.height - this.player.height) / 2;
-      this.player.vx = 0;
-      this.player.vy = 0;
-      this.player.touchingBoundary = false;
-      this.player.touchingObstacle = false;
+      const spawnX = this.startZone.x + (this.startZone.width - this.player.width) / 2;
+      const spawnY = this.startZone.y + (this.startZone.height - this.player.height) / 2;
+      this.player.reset(spawnX, spawnY);
       this.state.collisionActive = false;
       this.state.atBoundary = false;
       this.state.obstacleContact = false;
@@ -415,17 +554,27 @@
       }
 
       window.addEventListener("blur", () => {
-        this.keys.clear();
-        this.player.vx = 0;
-        this.player.vy = 0;
+        this.activeCodes.clear();
+        this.player.setInputVector(0, 0);
+      });
+
+      document.addEventListener("visibilitychange", () => {
+        if (document.hidden) {
+          this.activeCodes.clear();
+          this.player.setInputVector(0, 0);
+        }
       });
 
       window.addEventListener("keydown", (event) => {
         const key = event.key.toLowerCase();
-        if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(key)) {
+        const code = event.code;
+        if (
+          ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(code) ||
+          ["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(key)
+        ) {
           event.preventDefault();
         }
-        this.keys.add(key);
+        this.activeCodes.add(code);
 
         if (key === " " || key === "enter") {
           if (this.state.mode === "STANDBY") {
@@ -441,7 +590,7 @@
       });
 
       window.addEventListener("keyup", (event) => {
-        this.keys.delete(event.key.toLowerCase());
+        this.activeCodes.delete(event.code);
       });
 
       this.canvas.addEventListener("click", () => {
@@ -490,19 +639,12 @@
       let moveX = 0;
       let moveY = 0;
 
-      if (this.keys.has("arrowleft") || this.keys.has("a")) moveX -= 1;
-      if (this.keys.has("arrowright") || this.keys.has("d")) moveX += 1;
-      if (this.keys.has("arrowup") || this.keys.has("w")) moveY -= 1;
-      if (this.keys.has("arrowdown") || this.keys.has("s")) moveY += 1;
+      if (this.activeCodes.has("ArrowLeft") || this.activeCodes.has("KeyA")) moveX -= 1;
+      if (this.activeCodes.has("ArrowRight") || this.activeCodes.has("KeyD")) moveX += 1;
+      if (this.activeCodes.has("ArrowUp") || this.activeCodes.has("KeyW")) moveY -= 1;
+      if (this.activeCodes.has("ArrowDown") || this.activeCodes.has("KeyS")) moveY += 1;
 
-      if (moveX !== 0 && moveY !== 0) {
-        const invDiag = 1 / Math.SQRT2;
-        moveX *= invDiag;
-        moveY *= invDiag;
-      }
-
-      this.player.vx = moveX * this.playerSpeed;
-      this.player.vy = moveY * this.playerSpeed;
+      this.player.setInputVector(moveX, moveY);
     }
 
     isPlayerOnWalkablePath() {
@@ -779,6 +921,7 @@
     LEVEL_LAYOUTS,
     Sprite,
     Obstacle,
+    Player,
     checkSpriteCollision,
     SecurityShiftGame
   };
