@@ -2418,6 +2418,7 @@
   class HUDController {
     constructor() {
       this.elements = {
+        badge: document.getElementById("hud-badge"),
         level: document.getElementById("hud-level"),
         cycle: document.getElementById("hud-cycle"),
         cycleBar: document.getElementById("hud-cycle-bar"),
@@ -2493,11 +2494,17 @@
           meter: "meter-emerald"
         };
       }
+      if (state.level >= state.maxLevels && state.levelCompleted) {
+        return { text: "4/4 · SHIFT COMPLETE", pct: 100, meter: "meter-emerald" };
+      }
       return { text: `4/4 · LEVEL ${state.level} CLEAR`, pct: 100, meter: "meter-emerald" };
     }
 
     sync(state, { player, startZone, exitZone } = {}) {
       const el = this.elements;
+      if (el.badge) {
+        el.badge.textContent = `SYS-${String(state.level).padStart(2, "0")}`;
+      }
       if (el.level) {
         el.level.textContent = `${state.level} / ${state.maxLevels}`;
       }
@@ -2584,9 +2591,15 @@
       this.state = {
         mode: "STANDBY", // STANDBY | OBSERVE | ACTIVE | PAUSED | COMPLETE | ALERT
         level: 1,
-        maxLevels: GAME_CONFIG.maxLevels,
+        maxLevels: Object.keys(LEVEL_LAYOUTS).length || GAME_CONFIG.maxLevels,
         score: 0,
         levelStartScore: 0,
+        campaignCompleted: false,
+        campaignStats: {
+          levelsCleared: 0,
+          totalTime: 0,
+          totalDetections: 0
+        },
         integrity: 100,
         shiftTime: 0,
         cycleNumber: 1,
@@ -2755,7 +2768,7 @@
       }
     }
 
-    restartShift() {
+    restartShift({ forceRetryLevel = false } = {}) {
       this.state.shiftTime = 0;
       this.state.integrity = 100;
       this.state.alertFlash = 0;
@@ -2768,16 +2781,12 @@
       this.state.targetUnitId = this.state.predictionTargets[0] || "P-01";
       this.state.predictionFeedback = "";
       this.state.predictionFeedbackTimer = 0;
-      if (this.state.mode === "ALERT") {
-        this.state.level = 1;
-        this.state.score = 0;
-        this.state.levelStartScore = 0;
-        this.loadLevel(1);
-      } else if (this.state.mode === "COMPLETE") {
-        this.state.score = this.state.levelStartScore;
-      } else {
-        this.state.score = this.state.levelStartScore;
+      this.state.campaignCompleted = false;
+      if (this.state.mode === "ALERT" && !forceRetryLevel) {
+        this.restartCampaign();
+        return;
       }
+      this.state.score = this.state.levelStartScore;
       if (this.securityCycle) {
         this.securityCycle.reset();
         this.state.cycleNumber = this.securityCycle.getCycleNumber();
@@ -2800,14 +2809,39 @@
       this.syncHUD();
     }
 
+    restartCampaign() {
+      this.state.level = 1;
+      this.state.score = 0;
+      this.state.levelStartScore = 0;
+      this.state.campaignCompleted = false;
+      this.state.campaignStats = {
+        levelsCleared: 0,
+        totalTime: 0,
+        totalDetections: 0
+      };
+      this.loadLevel(1);
+      this.restartShift({ forceRetryLevel: true });
+    }
+
+    jumpToLevel(levelNumber) {
+      if (!LEVEL_LAYOUTS[levelNumber]) return false;
+      this.state.level = levelNumber;
+      this.state.levelStartScore = this.state.score;
+      this.state.campaignCompleted = false;
+      this.loadLevel(levelNumber);
+      this.restartShift({ forceRetryLevel: true });
+      return true;
+    }
+
     advanceToNextLevel() {
       const nextLevel = this.state.level + 1;
       if (!LEVEL_LAYOUTS[nextLevel]) {
-        this.restartShift();
+        this.restartCampaign();
         return;
       }
       this.state.level = nextLevel;
       this.state.levelStartScore = this.state.score;
+      this.state.campaignCompleted = false;
       this.state.shiftTime = 0;
       this.state.integrity = 100;
       this.state.alertFlash = 0;
@@ -2946,7 +2980,7 @@
         } else if (key === "p") {
           this.togglePause();
         } else if (key === "r") {
-          this.restartShift();
+          this.restartShift({ forceRetryLevel: true });
         }
       });
 
@@ -3041,9 +3075,11 @@
         } else {
           this.state.predictionLocked = true;
           this.state.predictionFeedback =
-            this.state.predictionTargets.length > 1
-              ? "DUAL PATTERN SYNCED (+50)"
-              : "PATTERN SYNCED (+50)";
+            this.state.predictionTargets.length >= 3
+              ? "ALL PATTERNS SYNCED (+50)"
+              : (this.state.predictionTargets.length > 1
+                  ? "DUAL PATTERN SYNCED (+50)"
+                  : "PATTERN SYNCED (+50)");
           this.state.predictionFeedbackTone = "success";
           this.state.predictionFeedbackTimer = 2.2;
           this.state.mode = "ACTIVE";
@@ -3455,6 +3491,14 @@
       const integrityBonus = Math.round(this.state.integrity * 0.5);
       this.state.score += baseBonus + stealthBonus + accuracyBonus + integrityBonus;
 
+      this.state.campaignStats.levelsCleared = Math.max(
+        this.state.campaignStats.levelsCleared,
+        this.state.level
+      );
+      this.state.campaignStats.totalTime += this.state.shiftTime;
+      this.state.campaignStats.totalDetections += this.state.detectionCount;
+      this.state.campaignCompleted = this.state.level >= this.state.maxLevels;
+
       this.state.completionSummary = {
         level: this.state.level,
         time: this.state.shiftTime,
@@ -3465,6 +3509,9 @@
         totalPatrols: this.securityCycle ? this.securityCycle.units.length : 0,
         hazardsCleared: this.state.clearedHazardIds.length,
         totalHazards: this.hazards.length,
+        campaignCompleted: this.state.campaignCompleted,
+        campaignTotalTime: this.state.campaignStats.totalTime,
+        campaignTotalDetections: this.state.campaignStats.totalDetections,
         stealthClear,
         baseBonus,
         stealthBonus,
@@ -3820,20 +3867,27 @@
       ctx.fill();
       ctx.stroke();
 
+      const isFinalVictory = Boolean(summary && summary.campaignCompleted);
       ctx.fillStyle = "#34d399";
       ctx.font = "700 11px Consolas, monospace";
       ctx.textAlign = "center";
       ctx.fillText(
-        summary && summary.stealthClear
-          ? "EXTRACTION CONFIRMED // GHOST CLEAR"
-          : "EXTRACTION CONFIRMED // SECURITY CYCLE CLEARED",
+        isFinalVictory
+          ? "ALL 4 SECTORS CLEARED // FINAL EXTRACTION CONFIRMED"
+          : (summary && summary.stealthClear
+              ? "EXTRACTION CONFIRMED // GHOST CLEAR"
+              : "EXTRACTION CONFIRMED // SECURITY CYCLE CLEARED"),
         cx,
         cardY + 28
       );
 
       ctx.fillStyle = "#e2e8f0";
       ctx.font = "700 30px 'Segoe UI', sans-serif";
-      ctx.fillText(`LEVEL ${this.state.level} COMPLETE`, cx, cardY + 64);
+      ctx.fillText(
+        isFinalVictory ? "SECURITY SHIFT COMPLETE" : `LEVEL ${this.state.level} COMPLETE`,
+        cx,
+        cardY + 64
+      );
 
       if (summary) {
         const metrics = [
@@ -3888,7 +3942,7 @@
       ctx.fillText(
         hasNextLevel
           ? `PRESS SPACE OR CLICK FOR LEVEL ${this.state.level + 1} · [R] REPLAY`
-          : `PRESS SPACE OR CLICK TO REPLAY LEVEL ${this.state.level}`,
+          : `PRESS SPACE OR CLICK FOR NEW SHIFT (L1) · [R] REPLAY L${this.state.level}`,
         cx,
         cardY + 226
       );
@@ -3980,7 +4034,11 @@
       } else if (this.state.mode === "COMPLETE") {
         this.drawCompletionOverlay(ctx);
       } else if (this.state.mode === "ALERT") {
-        this.drawOverlay(ctx, "SHIFT COMPROMISED", "INTEGRITY LOST // PRESS SPACE OR R TO RETRY");
+        this.drawOverlay(
+          ctx,
+          "SHIFT COMPROMISED",
+          `PRESS SPACE FOR NEW SHIFT (L1) · [R] RETRY LEVEL ${this.state.level}`
+        );
       }
     }
 
