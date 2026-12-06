@@ -248,6 +248,50 @@
   }
 
   /**
+   * Liang-Barsky line segment vs AABB intersection for sensor occlusion checks.
+   */
+  function segmentIntersectsRect(x1, y1, x2, y2, rect) {
+    if (!rect || rect.active === false) return false;
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    let t0 = 0;
+    let t1 = 1;
+
+    const checks = [
+      [-dx, x1 - rect.x],
+      [dx, rect.x + rect.width - x1],
+      [-dy, y1 - rect.y],
+      [dy, rect.y + rect.height - y1]
+    ];
+
+    for (const [p, q] of checks) {
+      if (p === 0) {
+        if (q < 0) return false;
+      } else {
+        const r = q / p;
+        if (p < 0) {
+          if (r > t1) return false;
+          if (r > t0) t0 = r;
+        } else {
+          if (r < t0) return false;
+          if (r < t1) t1 = r;
+        }
+      }
+    }
+    return t0 <= t1;
+  }
+
+  function hasLineOfSight(x1, y1, x2, y2, obstacles = []) {
+    for (const obs of obstacles) {
+      if (!obs.solid) continue;
+      if (segmentIntersectsRect(x1, y1, x2, y2, obs)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /**
    * Compute overlap extents and Minimum Translation Vector (MTV) between two AABBs.
    */
   function getCollisionOverlap(a, b) {
@@ -684,6 +728,7 @@
       this.phaseOffset = phaseOffset;
       this.facingAngle = 0;
       this.pulsePhase = 0;
+      this.detectionFlash = 0;
 
       this.segments = [];
       this.totalLength = 0;
@@ -791,28 +836,70 @@
       return nextSample.directionLabel;
     }
 
-    evaluateAtTime(cycleTime) {
+    evaluateAtTime(cycleTime, dt = 0) {
       const sample = this.sampleAtTime(cycleTime);
       this.x = sample.x;
       this.y = sample.y;
       this.facingAngle = sample.facingAngle;
       this.pulsePhase = sample.u;
       this.currentDirection = sample.directionLabel;
+      if (dt > 0 && this.detectionFlash > 0) {
+        this.detectionFlash = Math.max(0, this.detectionFlash - dt);
+      }
+    }
+
+    triggerDetection() {
+      this.detectionFlash = 0.55;
+    }
+
+    getDetectionBoundsFromSample(sample) {
+      const reach = 20;
+      return {
+        x: sample.x + Math.cos(sample.facingAngle) * reach,
+        y: sample.y + Math.sin(sample.facingAngle) * reach,
+        width: this.width,
+        height: this.height,
+        active: this.active,
+        label: `${this.id} SCANNER`
+      };
     }
 
     /**
      * Forward-projected active scanner detection area for this patrol unit.
      */
     getDetectionBounds() {
-      const reach = 20;
-      return {
-        x: this.x + Math.cos(this.facingAngle) * reach,
-        y: this.y + Math.sin(this.facingAngle) * reach,
+      return this.getDetectionBoundsFromSample({
+        x: this.x,
+        y: this.y,
+        facingAngle: this.facingAngle
+      });
+    }
+
+    checkPlayerCollisionAtTime(playerBox, cycleTime, obstacles = []) {
+      if (!this.active || !playerBox) return null;
+      const sample = this.sampleAtTime(cycleTime);
+      const bodyBox = {
+        x: sample.x,
+        y: sample.y,
         width: this.width,
         height: this.height,
-        active: this.active,
-        label: `${this.id} SCANNER`
+        active: this.active
       };
+      if (checkSpriteCollision(playerBox, bodyBox)) {
+        return { entity: this, label: this.label, kind: "patrol_body" };
+      }
+
+      const sensorBox = this.getDetectionBoundsFromSample(sample);
+      if (checkSpriteCollision(playerBox, sensorBox)) {
+        const unitCx = sample.x + this.width / 2;
+        const unitCy = sample.y + this.height / 2;
+        const playerCx = playerBox.x + playerBox.width / 2;
+        const playerCy = playerBox.y + playerBox.height / 2;
+        if (hasLineOfSight(unitCx, unitCy, playerCx, playerCy, obstacles)) {
+          return { entity: this, label: sensorBox.label, kind: "patrol_scanner" };
+        }
+      }
+      return null;
     }
 
     drawTrack(ctx) {
@@ -855,11 +942,13 @@
       ctx.save();
       ctx.translate(cx, cy);
 
-      // Threat aura ring
-      ctx.strokeStyle = `rgba(248, 113, 113, ${0.22 + beaconAlpha * 0.25})`;
-      ctx.lineWidth = 1.5;
+      // Threat aura ring (brightens on detection flash)
+      ctx.strokeStyle = this.detectionFlash > 0
+        ? `rgba(252, 165, 165, ${0.55 + this.detectionFlash * 0.8})`
+        : `rgba(248, 113, 113, ${0.22 + beaconAlpha * 0.25})`;
+      ctx.lineWidth = this.detectionFlash > 0 ? 2.5 : 1.5;
       ctx.beginPath();
-      ctx.arc(0, 0, this.width * 0.72, 0, Math.PI * 2);
+      ctx.arc(0, 0, this.width * (this.detectionFlash > 0 ? 0.92 : 0.72), 0, Math.PI * 2);
       ctx.stroke();
 
       ctx.rotate(this.facingAngle);
@@ -907,15 +996,29 @@
     reset() {
       this.elapsed = 0;
       for (const unit of this.units) {
-        unit.evaluateAtTime(0);
+        unit.detectionFlash = 0;
+        unit.evaluateAtTime(0, 0);
       }
     }
 
     update(dt) {
       this.elapsed += dt;
       for (const unit of this.units) {
-        unit.evaluateAtTime(this.elapsed);
+        unit.evaluateAtTime(this.elapsed, dt);
       }
+    }
+
+    getUnitById(id) {
+      return this.units.find((unit) => unit.id === id) || null;
+    }
+
+    getActivePatternSummary() {
+      return this.units.map((unit) => ({
+        id: unit.id,
+        pattern: unit.pattern,
+        direction: unit.currentDirection,
+        phase: Number(unit.pulsePhase.toFixed(3))
+      }));
     }
 
     getCycleNumber() {
@@ -1176,6 +1279,33 @@
       this.hitFlash = 0.55;
     }
 
+    isActiveAtTime(elapsed) {
+      const [start, end] = this.activeWindow;
+      if (start <= 0 && end >= 1) return true;
+      const raw = elapsed / this.period + this.phaseOffset;
+      const u = ((raw % 1) + 1) % 1;
+      return this.isInWindow(u, start, end);
+    }
+
+    checkPlayerCollisionAtTime(playerBox, elapsed) {
+      if (!this.active || !playerBox || !this.isActiveAtTime(elapsed)) return false;
+      if (this.kind === "pulse_node") {
+        const closestX = clamp(this.cx, playerBox.x, playerBox.x + playerBox.width);
+        const closestY = clamp(this.cy, playerBox.y, playerBox.y + playerBox.height);
+        const dx = this.cx - closestX;
+        const dy = this.cy - closestY;
+        return dx * dx + dy * dy <= this.maxRadius * this.maxRadius;
+      }
+      const pos = this.kind === "sweep_laser" ? this.sampleAtTime(elapsed) : { x: this.x, y: this.y };
+      return checkSpriteCollision(playerBox, {
+        x: pos.x,
+        y: pos.y,
+        width: this.width,
+        height: this.height,
+        active: this.active
+      });
+    }
+
     checkPlayerCollision(player) {
       if (!this.active || !this.isActive || !player) return false;
       if (this.kind === "pulse_node") {
@@ -1244,10 +1374,12 @@
       if (this.kind === "pulse_node") {
         ctx.save();
         // Outer perimeter ring
-        ctx.strokeStyle = this.isActive
-          ? "rgba(244, 63, 94, 0.85)"
-          : (this.isArming ? "rgba(251, 191, 36, 0.65)" : "rgba(56, 189, 248, 0.24)");
-        ctx.lineWidth = this.isActive ? 2 : 1.2;
+        ctx.strokeStyle = this.hitFlash > 0
+          ? "#fda4af"
+          : (this.isActive
+              ? "rgba(244, 63, 94, 0.85)"
+              : (this.isArming ? "rgba(251, 191, 36, 0.65)" : "rgba(56, 189, 248, 0.24)"));
+        ctx.lineWidth = this.hitFlash > 0 ? 2.8 : (this.isActive ? 2 : 1.2);
         ctx.setLineDash(this.isActive ? [] : [5, 4]);
         ctx.beginPath();
         ctx.arc(this.cx, this.cy, this.maxRadius, 0, Math.PI * 2);
@@ -1339,6 +1471,11 @@
         return u >= start && u <= end;
       }
       return u >= start || u <= end;
+    }
+
+    isActiveAtCycleProgress(cycleProgress) {
+      const [start, end] = this.activeWindow;
+      return this.isInCycleWindow(cycleProgress, start, end);
     }
 
     updateForCycle(cycleProgress, dt) {
@@ -1628,6 +1765,7 @@
         detected: false,
         detectionCount: 0,
         activeZoneLabel: "",
+        activeThreats: [],
         alertLevel: "CLEAR",
         alertFlash: 0,
         collisionActive: false,
@@ -1729,6 +1867,7 @@
       this.state.lastCollidedLabel = "";
       this.state.detected = false;
       this.state.activeZoneLabel = "";
+      this.state.activeThreats = [];
       for (const obs of this.obstacles) {
         obs.contactFlash = 0;
       }
@@ -1737,6 +1876,11 @@
       }
       for (const hazard of this.hazards) {
         hazard.hitFlash = 0;
+      }
+      if (this.securityCycle) {
+        for (const unit of this.securityCycle.units) {
+          unit.detectionFlash = 0;
+        }
       }
     }
 
@@ -2109,6 +2253,8 @@
         return;
       }
 
+      const prevElapsed = this.securityCycle ? this.securityCycle.elapsed : 0;
+
       if (this.securityCycle) {
         this.securityCycle.update(dt);
         this.state.cycleNumber = this.securityCycle.getCycleNumber();
@@ -2116,11 +2262,11 @@
         this.state.cyclePhase = this.securityCycle.getCyclePhase();
       }
 
+      const cycleElapsed = this.securityCycle ? this.securityCycle.elapsed : 0;
       for (const zone of this.detectionZones) {
         zone.updateForCycle(this.state.cycleProgress, dt);
       }
 
-      const cycleElapsed = this.securityCycle ? this.securityCycle.elapsed : 0;
       for (const hazard of this.hazards) {
         hazard.updateForCycle(cycleElapsed, dt);
       }
@@ -2140,6 +2286,9 @@
         obs.update(dt);
       }
 
+      const prevPlayerX = this.player.x;
+      const prevPlayerY = this.player.y;
+
       this.handlePlayerInput();
       this.player.update(dt, this.bounds, this.obstacles);
 
@@ -2156,49 +2305,82 @@
         this.state.lastCollidedLabel = "";
       }
 
-      // Check sprite collision against active security detection zones, hazards, and patrol sensors
-      let detectedByEntity = null;
-      let detectedLabel = "";
+      this.evaluateThreatDetections(prevPlayerX, prevPlayerY, prevElapsed, cycleElapsed);
 
-      for (const zone of this.detectionZones) {
-        if (zone.isActive && this.player.collidesWith(zone)) {
-          detectedByEntity = zone;
-          detectedLabel = zone.label;
-          break;
+      this.updateLevelProgression();
+      this.checkLevelCompletion();
+
+      this.syncHUD();
+    }
+
+    /**
+     * Sub-stepped simultaneous collision and sensor detection across detection zones,
+     * dynamic hazards, and all security patrol targets using the unified cycle clock.
+     */
+    evaluateThreatDetections(prevPlayerX, prevPlayerY, prevElapsed, cycleElapsed) {
+      const playerMove = Math.hypot(this.player.x - prevPlayerX, this.player.y - prevPlayerY);
+      const threatMove = Math.max(0, cycleElapsed - prevElapsed) * 180;
+      const subSteps = clamp(Math.ceil(Math.max(playerMove, threatMove, 1) / 6), 1, 6);
+      const cycleDuration = this.securityCycle ? this.securityCycle.cycleDuration : 6.0;
+
+      const hitMap = new Map();
+
+      for (let step = 1; step <= subSteps; step++) {
+        const alpha = step / subSteps;
+        const sampleTime = prevElapsed + (cycleElapsed - prevElapsed) * alpha;
+        const sampleProgress = (sampleTime % cycleDuration) / cycleDuration;
+        const playerBox = {
+          x: prevPlayerX + (this.player.x - prevPlayerX) * alpha,
+          y: prevPlayerY + (this.player.y - prevPlayerY) * alpha,
+          width: this.player.width,
+          height: this.player.height,
+          active: this.player.active
+        };
+
+        for (const zone of this.detectionZones) {
+          if (zone.active !== false && zone.isActiveAtCycleProgress(sampleProgress) && checkSpriteCollision(playerBox, zone)) {
+            if (!hitMap.has(zone.id)) {
+              hitMap.set(zone.id, { entity: zone, label: zone.label, id: zone.id });
+            }
+          }
         }
-      }
 
-      if (!detectedLabel) {
         for (const hazard of this.hazards) {
-          if (hazard.checkPlayerCollision(this.player)) {
-            detectedByEntity = hazard;
-            detectedLabel = hazard.label;
-            break;
+          if (hazard.checkPlayerCollisionAtTime(playerBox, sampleTime)) {
+            if (!hitMap.has(hazard.id)) {
+              hitMap.set(hazard.id, { entity: hazard, label: hazard.label, id: hazard.id });
+            }
+          }
+        }
+
+        if (this.securityCycle) {
+          for (const unit of this.securityCycle.units) {
+            const patrolHit = unit.checkPlayerCollisionAtTime(playerBox, sampleTime, this.obstacles);
+            if (patrolHit && !hitMap.has(unit.id)) {
+              hitMap.set(unit.id, { entity: unit, label: patrolHit.label, id: unit.id });
+            }
           }
         }
       }
 
-      if (!detectedLabel && this.securityCycle) {
-        for (const unit of this.securityCycle.units) {
-          const sensorBox = unit.getDetectionBounds();
-          if (this.player.collidesWith(unit) || checkSpriteCollision(this.player, sensorBox)) {
-            detectedLabel = this.player.collidesWith(unit) ? unit.label : sensorBox.label;
-            break;
-          }
-        }
-      }
+      const activeHits = Array.from(hitMap.values());
+      this.state.activeThreats = activeHits.map((h) => h.id);
 
-      if (detectedLabel) {
+      if (activeHits.length > 0) {
         this.state.detected = true;
-        this.state.activeZoneLabel = detectedLabel;
+        this.state.activeZoneLabel = activeHits.length > 1
+          ? `${activeHits[0].label} +${activeHits.length - 1}`
+          : activeHits[0].label;
 
         if (this.player.invulnerableTimer <= 0) {
           this.state.detectionCount += 1;
           this.state.integrity = Math.max(0, this.state.integrity - 25);
           this.state.alertFlash = 0.55;
           this.player.invulnerableTimer = 1.2;
-          if (detectedByEntity && typeof detectedByEntity.triggerDetection === "function") {
-            detectedByEntity.triggerDetection();
+          for (const hit of activeHits) {
+            if (hit.entity && typeof hit.entity.triggerDetection === "function") {
+              hit.entity.triggerDetection();
+            }
           }
           if (this.state.integrity <= 0) {
             this.state.mode = "ALERT";
@@ -2210,11 +2392,6 @@
         this.state.activeZoneLabel = "";
         this.state.alertLevel = this.state.detectionCount > 0 ? "CAUTION" : "CLEAR";
       }
-
-      this.updateLevelProgression();
-      this.checkLevelCompletion();
-
-      this.syncHUD();
     }
 
     isPlayerInsideZone(zone) {
@@ -2832,6 +3009,8 @@
     DynamicHazard,
     HUDController,
     checkSpriteCollision,
+    segmentIntersectsRect,
+    hasLineOfSight,
     getCollisionOverlap,
     resolveStaticCollisions,
     SecurityShiftGame
