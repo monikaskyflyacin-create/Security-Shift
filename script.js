@@ -1,13 +1,28 @@
 (() => {
   "use strict";
 
+  const LOGICAL_WIDTH = 960;
+  const LOGICAL_HEIGHT = 540;
+  const BOUNDARY_MARGIN = 24;
+
   const GAME_CONFIG = {
     title: "SECURITY SHIFT",
-    width: 960,
-    height: 540,
+    width: LOGICAL_WIDTH,
+    height: LOGICAL_HEIGHT,
+    aspectRatio: LOGICAL_WIDTH / LOGICAL_HEIGHT,
+    maxDpr: 2,
     maxLevels: 4,
     gridSize: 40,
-    maxDeltaSeconds: 0.05
+    maxDeltaSeconds: 0.05,
+    bounds: {
+      left: BOUNDARY_MARGIN,
+      top: BOUNDARY_MARGIN,
+      right: LOGICAL_WIDTH - BOUNDARY_MARGIN,
+      bottom: LOGICAL_HEIGHT - BOUNDARY_MARGIN,
+      width: LOGICAL_WIDTH - BOUNDARY_MARGIN * 2,
+      height: LOGICAL_HEIGHT - BOUNDARY_MARGIN * 2,
+      margin: BOUNDARY_MARGIN
+    }
   };
 
   /**
@@ -41,6 +56,7 @@
       this.color = color;
       this.label = label;
       this.active = true;
+      this.touchingBoundary = false;
     }
 
     getBounds() {
@@ -56,15 +72,24 @@
       return checkSpriteCollision(this, other);
     }
 
-    constrainToStage(stageWidth, stageHeight, padding = 16) {
-      this.x = clamp(this.x, padding, stageWidth - this.width - padding);
-      this.y = clamp(this.y, padding, stageHeight - this.height - padding);
+    constrainToBounds(bounds = GAME_CONFIG.bounds) {
+      const minX = bounds.left;
+      const maxX = bounds.right - this.width;
+      const minY = bounds.top;
+      const maxY = bounds.bottom - this.height;
+
+      const clampedX = clamp(this.x, minX, maxX);
+      const clampedY = clamp(this.y, minY, maxY);
+
+      this.touchingBoundary = clampedX !== this.x || clampedY !== this.y;
+      this.x = clampedX;
+      this.y = clampedY;
     }
 
-    update(dt, stageWidth, stageHeight) {
+    update(dt, bounds = GAME_CONFIG.bounds) {
       this.x += this.vx * dt;
       this.y += this.vy * dt;
-      this.constrainToStage(stageWidth, stageHeight);
+      this.constrainToBounds(bounds);
     }
 
     draw(ctx) {
@@ -82,20 +107,26 @@
   class SecurityShiftGame {
     constructor(canvas) {
       this.canvas = canvas;
-      this.ctx = canvas.getContext("2d");
+      this.stage = canvas.parentElement;
+      this.ctx = canvas.getContext("2d", { alpha: false });
       this.width = GAME_CONFIG.width;
       this.height = GAME_CONFIG.height;
+      this.bounds = GAME_CONFIG.bounds;
+
+      this.displayScale = 1;
+      this.dpr = 1;
 
       this.hudElements = {
         level: document.getElementById("hud-level"),
         score: document.getElementById("hud-score"),
         integrity: document.getElementById("hud-integrity"),
-        status: document.getElementById("hud-status")
+        status: document.getElementById("hud-status"),
+        viewportInfo: document.getElementById("viewport-info")
       };
 
       this.keys = new Set();
       this.lastTimestamp = 0;
-      this.scanOffset = 0;
+      this.scanOffset = this.bounds.top;
 
       this.state = {
         mode: "STANDBY", // STANDBY | ACTIVE | PAUSED
@@ -104,12 +135,13 @@
         score: 0,
         integrity: 100,
         shiftTime: 0,
-        collisionActive: false
+        collisionActive: false,
+        atBoundary: false
       };
 
-      // Baseline sprites to verify single-screen rendering and AABB collision
+      // Baseline sprites to verify single-screen rendering, boundaries, and AABB collision
       this.player = new Sprite({
-        x: 120,
+        x: this.bounds.left + 80,
         y: this.height / 2 - 18,
         width: 36,
         height: 36,
@@ -119,7 +151,7 @@
       this.playerSpeed = 240;
 
       this.checkpoint = new Sprite({
-        x: this.width - 160,
+        x: this.bounds.right - 124,
         y: this.height / 2 - 22,
         width: 44,
         height: 44,
@@ -127,11 +159,87 @@
         label: "TERMINAL"
       });
 
+      this.configureCanvas();
       this.bindEvents();
       this.syncHUD();
     }
 
+    /**
+     * Configure logical coordinates, HiDPI backing store, and desktop viewport fit.
+     */
+    configureCanvas() {
+      const stageRect = this.stage
+        ? this.stage.getBoundingClientRect()
+        : { width: this.width, height: this.height };
+
+      const availWidth = Math.max(320, stageRect.width - 4);
+      const availHeight = Math.max(180, stageRect.height - 4);
+
+      let targetWidth = availWidth;
+      let targetHeight = targetWidth / GAME_CONFIG.aspectRatio;
+
+      if (targetHeight > availHeight) {
+        targetHeight = availHeight;
+        targetWidth = targetHeight * GAME_CONFIG.aspectRatio;
+      }
+
+      targetWidth = Math.floor(targetWidth);
+      targetHeight = Math.floor(targetHeight);
+
+      this.displayScale = targetWidth / this.width;
+      this.dpr = clamp(window.devicePixelRatio || 1, 1, GAME_CONFIG.maxDpr);
+
+      this.canvas.style.width = `${targetWidth}px`;
+      this.canvas.style.height = `${targetHeight}px`;
+
+      const backingWidth = Math.round(this.width * this.dpr);
+      const backingHeight = Math.round(this.height * this.dpr);
+
+      if (this.canvas.width !== backingWidth || this.canvas.height !== backingHeight) {
+        this.canvas.width = backingWidth;
+        this.canvas.height = backingHeight;
+      }
+
+      this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      this.ctx.imageSmoothingEnabled = true;
+
+      if (this.hudElements.viewportInfo) {
+        this.hudElements.viewportInfo.textContent =
+          `${targetWidth}×${targetHeight} (${this.displayScale.toFixed(2)}x | DPR ${this.dpr.toFixed(1)})`;
+      }
+    }
+
+    /**
+     * Convert desktop browser pointer coordinates into logical 960x540 canvas coordinates.
+     */
+    screenToCanvas(clientX, clientY) {
+      const rect = this.canvas.getBoundingClientRect();
+      const scaleX = this.width / rect.width;
+      const scaleY = this.height / rect.height;
+      return {
+        x: clamp((clientX - rect.left) * scaleX, 0, this.width),
+        y: clamp((clientY - rect.top) * scaleY, 0, this.height)
+      };
+    }
+
     bindEvents() {
+      window.addEventListener("resize", () => {
+        this.configureCanvas();
+      });
+
+      if (typeof ResizeObserver !== "undefined" && this.stage) {
+        this.resizeObserver = new ResizeObserver(() => {
+          this.configureCanvas();
+        });
+        this.resizeObserver.observe(this.stage);
+      }
+
+      window.addEventListener("blur", () => {
+        this.keys.clear();
+        this.player.vx = 0;
+        this.player.vy = 0;
+      });
+
       window.addEventListener("keydown", (event) => {
         const key = event.key.toLowerCase();
         if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(key)) {
@@ -210,7 +318,9 @@
     }
 
     update(dt) {
-      this.scanOffset = (this.scanOffset + dt * 45) % this.height;
+      const span = this.bounds.height;
+      this.scanOffset =
+        this.bounds.top + ((this.scanOffset - this.bounds.top + dt * 55) % span);
 
       if (this.state.mode !== "ACTIVE") {
         return;
@@ -218,44 +328,120 @@
 
       this.state.shiftTime += dt;
       this.handlePlayerInput();
-      this.player.update(dt, this.width, this.height);
+      this.player.update(dt, this.bounds);
 
+      this.state.atBoundary = this.player.touchingBoundary;
       this.state.collisionActive = this.player.collidesWith(this.checkpoint);
+    }
+
+    drawBackground(ctx) {
+      ctx.save();
+      const bgGrad = ctx.createRadialGradient(
+        this.width / 2,
+        this.height / 2,
+        40,
+        this.width / 2,
+        this.height / 2,
+        this.width * 0.65
+      );
+      bgGrad.addColorStop(0, "#0d172a");
+      bgGrad.addColorStop(0.65, "#070c17");
+      bgGrad.addColorStop(1, "#04070e");
+
+      ctx.fillStyle = bgGrad;
+      ctx.fillRect(0, 0, this.width, this.height);
+
+      // Playable interior floor plate
+      ctx.fillStyle = "rgba(10, 18, 34, 0.72)";
+      ctx.fillRect(
+        this.bounds.left,
+        this.bounds.top,
+        this.bounds.width,
+        this.bounds.height
+      );
+      ctx.restore();
     }
 
     drawGrid(ctx) {
       ctx.save();
+      ctx.beginPath();
+      ctx.rect(this.bounds.left, this.bounds.top, this.bounds.width, this.bounds.height);
+      ctx.clip();
+
       ctx.strokeStyle = "rgba(30, 45, 74, 0.55)";
       ctx.lineWidth = 1;
 
-      for (let x = 0; x <= this.width; x += GAME_CONFIG.gridSize) {
+      for (let x = this.bounds.left; x <= this.bounds.right; x += GAME_CONFIG.gridSize) {
         ctx.beginPath();
-        ctx.moveTo(x, 0);
-        ctx.lineTo(x, this.height);
+        ctx.moveTo(x, this.bounds.top);
+        ctx.lineTo(x, this.bounds.bottom);
         ctx.stroke();
       }
 
-      for (let y = 0; y <= this.height; y += GAME_CONFIG.gridSize) {
+      for (let y = this.bounds.top; y <= this.bounds.bottom; y += GAME_CONFIG.gridSize) {
         ctx.beginPath();
-        ctx.moveTo(0, y);
-        ctx.lineTo(this.width, y);
+        ctx.moveTo(this.bounds.left, y);
+        ctx.lineTo(this.bounds.right, y);
         ctx.stroke();
       }
 
-      // Perimeter security frame
-      ctx.strokeStyle = "rgba(56, 189, 248, 0.3)";
+      // Subtle center security corridor guides
+      ctx.strokeStyle = "rgba(56, 189, 248, 0.12)";
+      ctx.setLineDash([8, 8]);
+      ctx.beginPath();
+      ctx.moveTo(this.bounds.left, this.height / 2);
+      ctx.lineTo(this.bounds.right, this.height / 2);
+      ctx.moveTo(this.width / 2, this.bounds.top);
+      ctx.lineTo(this.width / 2, this.bounds.bottom);
+      ctx.stroke();
+
+      ctx.restore();
+    }
+
+    drawBoundaries(ctx) {
+      const { left, top, width, height, right, bottom } = this.bounds;
+      ctx.save();
+
+      // Outer margin dimming
+      ctx.strokeStyle = this.state.atBoundary
+        ? "rgba(251, 191, 36, 0.75)"
+        : "rgba(56, 189, 248, 0.45)";
       ctx.lineWidth = 2;
-      ctx.strokeRect(12, 12, this.width - 24, this.height - 24);
+      ctx.strokeRect(left, top, width, height);
+
+      // Corner security brackets
+      const bracket = 18;
+      ctx.strokeStyle = "#38bdf8";
+      ctx.lineWidth = 3;
+      const corners = [
+        [left, top, 1, 1],
+        [right, top, -1, 1],
+        [left, bottom, 1, -1],
+        [right, bottom, -1, -1]
+      ];
+
+      for (const [cx, cy, dx, dy] of corners) {
+        ctx.beginPath();
+        ctx.moveTo(cx + dx * bracket, cy);
+        ctx.lineTo(cx, cy);
+        ctx.lineTo(cx, cy + dy * bracket);
+        ctx.stroke();
+      }
+
       ctx.restore();
     }
 
     drawScannerLine(ctx) {
       ctx.save();
-      const grad = ctx.createLinearGradient(0, this.scanOffset - 18, 0, this.scanOffset + 2);
+      ctx.beginPath();
+      ctx.rect(this.bounds.left, this.bounds.top, this.bounds.width, this.bounds.height);
+      ctx.clip();
+
+      const grad = ctx.createLinearGradient(0, this.scanOffset - 22, 0, this.scanOffset + 2);
       grad.addColorStop(0, "rgba(56, 189, 248, 0)");
-      grad.addColorStop(1, "rgba(56, 189, 248, 0.08)");
+      grad.addColorStop(1, "rgba(56, 189, 248, 0.09)");
       ctx.fillStyle = grad;
-      ctx.fillRect(12, Math.max(12, this.scanOffset - 18), this.width - 24, 20);
+      ctx.fillRect(this.bounds.left, this.scanOffset - 22, this.bounds.width, 24);
       ctx.restore();
     }
 
@@ -266,24 +452,27 @@
       ctx.textAlign = "left";
       ctx.fillText(
         `SECTOR 0${this.state.level} // SHIFT TIME: ${this.state.shiftTime.toFixed(1)}s`,
-        24,
-        34
+        this.bounds.left + 12,
+        this.bounds.top + 20
       );
 
+      ctx.textAlign = "right";
       if (this.state.collisionActive) {
         ctx.fillStyle = "#34d399";
-        ctx.textAlign = "right";
-        ctx.fillText("COLLISION: TERMINAL LINKED", this.width - 24, 34);
+        ctx.fillText("COLLISION: TERMINAL LINKED", this.bounds.right - 12, this.bounds.top + 20);
+      } else if (this.state.atBoundary) {
+        ctx.fillStyle = "#fbbf24";
+        ctx.fillText("PERIMETER BOUNDARY", this.bounds.right - 12, this.bounds.top + 20);
       }
       ctx.restore();
     }
 
     drawOverlay(ctx, title, subtitle) {
       ctx.save();
-      ctx.fillStyle = "rgba(6, 10, 18, 0.78)";
+      ctx.fillStyle = "rgba(4, 7, 14, 0.78)";
       ctx.fillRect(0, 0, this.width, this.height);
 
-      ctx.strokeStyle = "rgba(56, 189, 248, 0.45)";
+      ctx.strokeStyle = "rgba(56, 189, 248, 0.5)";
       ctx.lineWidth = 1.5;
       ctx.strokeRect(this.width / 2 - 240, this.height / 2 - 75, 480, 150);
 
@@ -300,13 +489,13 @@
 
     render() {
       const ctx = this.ctx;
+      ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
       ctx.clearRect(0, 0, this.width, this.height);
 
-      ctx.fillStyle = "#060a12";
-      ctx.fillRect(0, 0, this.width, this.height);
-
+      this.drawBackground(ctx);
       this.drawGrid(ctx);
       this.drawScannerLine(ctx);
+      this.drawBoundaries(ctx);
 
       this.checkpoint.draw(ctx);
       this.player.draw(ctx);

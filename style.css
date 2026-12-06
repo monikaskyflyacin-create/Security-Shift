@@ -122,34 +122,40 @@ body {
 .canvas-stage {
   flex: 1;
   width: 100%;
-  max-width: 960px;
+  max-width: 1200px;
   min-height: 0;
   display: flex;
   align-items: center;
   justify-content: center;
+  overflow: hidden;
 }
 
 #gameCanvas {
-  width: 100%;
-  height: auto;
-  max-height: 100%;
-  aspect-ratio: 16 / 9;
   display: block;
   background: #060a12;
   border: 2px solid var(--border-subtle);
   border-radius: 10px;
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(56, 189, 248, 0.08);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(56, 189, 248, 0.12);
+  image-rendering: auto;
 }
 
 .control-strip {
   width: 100%;
   max-width: 960px;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 24px;
+  gap: 12px 24px;
   font-size: 0.78rem;
   color: var(--text-muted);
+}
+
+.viewport-info {
+  font-family: Consolas, "Courier New", monospace;
+  font-size: 0.72rem;
+  color: var(--accent-cyan);
+  opacity: 0.85;
 }
 
 .control-strip kbd {
