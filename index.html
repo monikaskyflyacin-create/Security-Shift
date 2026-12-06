@@ -1,65 +1,70 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Security Shift</title>
-  <link rel="stylesheet" href="style.css" />
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Security Shift</title>
+    <link rel="stylesheet" href="style.css" />
 </head>
+
 <body>
-  <main id="app" class="game-shell">
-    <header id="hud" class="hud-bar" aria-label="Game HUD">
-      <div class="hud-brand">
-        <span class="hud-badge">SYS-01</span>
-        <h1>SECURITY SHIFT</h1>
-      </div>
+    <main id="app" class="game-shell">
+        <header id="hud" class="hud-bar" aria-label="Game HUD">
+            <div class="hud-brand">
+                <span class="hud-badge">SYS-01</span>
+                <h1>SECURITY SHIFT</h1>
+            </div>
 
-      <div class="hud-stats">
-        <div class="hud-item">
-          <span class="hud-label">LEVEL</span>
-          <span id="hud-level" class="hud-value">1 / 4</span>
-        </div>
-        <div class="hud-item hud-item-wide">
-          <span class="hud-label">SECURITY CYCLE</span>
-          <span id="hud-cycle" class="hud-value">C01 · STANDBY</span>
-          <span class="hud-meter"><span id="hud-cycle-bar" class="hud-meter-fill meter-cyan"></span></span>
-        </div>
-        <div class="hud-item hud-item-wide">
-          <span class="hud-label">PLAYER STATUS</span>
-          <span id="hud-player" class="hud-value player-clear">READY · 100%</span>
-          <span class="hud-meter"><span id="hud-integrity-bar" class="hud-meter-fill meter-emerald"></span></span>
-        </div>
-        <div class="hud-item hud-item-wide">
-          <span class="hud-label">OBJECTIVE</span>
-          <span id="hud-objective" class="hud-value">0/2 · START SHIFT</span>
-          <span class="hud-meter"><span id="hud-objective-bar" class="hud-meter-fill meter-amber"></span></span>
-        </div>
-        <div class="hud-item">
-          <span class="hud-label">SCORE</span>
-          <span id="hud-score" class="hud-value">0000</span>
-        </div>
-        <div class="hud-item">
-          <span class="hud-label">STATUS</span>
-          <span id="hud-status" class="hud-value status-standby">STANDBY</span>
-        </div>
-      </div>
-    </header>
+            <div class="hud-stats">
+                <div class="hud-item">
+                    <span class="hud-label">LEVEL</span>
+                    <span id="hud-level" class="hud-value">1 / 4</span>
+                </div>
+                <div class="hud-item hud-item-wide">
+                    <span class="hud-label">SECURITY CYCLE</span>
+                    <span id="hud-cycle" class="hud-value">C01 · STANDBY</span>
+                    <span class="hud-meter"><span id="hud-cycle-bar" class="hud-meter-fill meter-cyan"></span></span>
+                </div>
+                <div class="hud-item hud-item-wide">
+                    <span class="hud-label">PLAYER STATUS</span>
+                    <span id="hud-player" class="hud-value player-clear">READY · 100%</span>
+                    <span class="hud-meter"><span id="hud-integrity-bar"
+                            class="hud-meter-fill meter-emerald"></span></span>
+                </div>
+                <div class="hud-item hud-item-wide">
+                    <span class="hud-label">OBJECTIVE</span>
+                    <span id="hud-objective" class="hud-value">0/4 · START SHIFT</span>
+                    <span class="hud-meter"><span id="hud-objective-bar"
+                            class="hud-meter-fill meter-amber"></span></span>
+                </div>
+                <div class="hud-item">
+                    <span class="hud-label">SCORE</span>
+                    <span id="hud-score" class="hud-value">0000</span>
+                </div>
+                <div class="hud-item">
+                    <span class="hud-label">STATUS</span>
+                    <span id="hud-status" class="hud-value status-standby">STANDBY</span>
+                </div>
+            </div>
+        </header>
 
-    <section class="canvas-stage" aria-label="Security Shift Playfield">
-      <canvas id="gameCanvas" width="960" height="540"></canvas>
-    </section>
+        <section class="canvas-stage" aria-label="Security Shift Playfield">
+            <canvas id="gameCanvas" width="960" height="540"></canvas>
+        </section>
 
-    <footer class="control-strip">
-      <span>Move: <kbd>WASD</kbd> / <kbd>Arrows</kbd></span>
-      <span>Predict: <kbd>1</kbd> / <kbd>2</kbd></span>
-      <span>Scan Overlay: <kbd>V</kbd></span>
-      <span>Start: <kbd>Space</kbd></span>
-      <span>Pause: <kbd>P</kbd></span>
-      <span>Reset: <kbd>R</kbd></span>
-      <span id="viewport-info" class="viewport-info">960×540 @ 1.00x</span>
-    </footer>
-  </main>
+        <footer class="control-strip">
+            <span>Move: <kbd>WASD</kbd> / <kbd>Arrows</kbd></span>
+            <span>Predict: <kbd>1</kbd> / <kbd>2</kbd></span>
+            <span>Scan Overlay: <kbd>V</kbd></span>
+            <span>Start: <kbd>Space</kbd></span>
+            <span>Pause: <kbd>P</kbd></span>
+            <span>Reset: <kbd>R</kbd></span>
+            <span id="viewport-info" class="viewport-info">960×540 @ 1.00x</span>
+        </footer>
+    </main>
 
-  <script src="script.js"></script>
+    <script src="script.js"></script>
 </body>
+
 </html>

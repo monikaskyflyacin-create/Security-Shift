@@ -74,6 +74,7 @@
         { x: 716, y: 344, width: 48, height: 76, kind: "server", label: "SERVER RACK" }
       ],
       cycleDuration: 5.0,
+      cycleGateX: 664,
       patrols: [
         {
           id: "P-01",
@@ -1086,29 +1087,30 @@
 
     getObjectiveSnapshot(state, player, startZone, exitZone) {
       if (state.mode === "STANDBY") {
-        return { text: "0/3 · START SHIFT", pct: 0, meter: "meter-amber" };
+        return { text: "0/4 · START SHIFT", pct: 0, meter: "meter-amber" };
       }
       if (!state.predictionLocked) {
-        return { text: "0/3 · PREDICT P-01", pct: 12, meter: "meter-cyan" };
+        return { text: "0/4 · PREDICT P-01", pct: 12, meter: "meter-cyan" };
       }
       if (state.hasCheckpoint && !state.step1Cleared) {
-        return { text: "1/3 · STEP 1 GATE", pct: 35, meter: "meter-cyan" };
+        return { text: "1/4 · STEP 1 GATE", pct: 35, meter: "meter-cyan" };
       }
-      if (!state.collisionActive) {
+      if (!state.exitUnlocked && !state.levelCompleted) {
+        return { text: "2/4 · NAVIGATE CYCLE", pct: 60, meter: "meter-amber" };
+      }
+      if (!state.levelCompleted && !state.collisionActive) {
         let ratio = 0;
         if (player && startZone && exitZone) {
           const span = Math.max(1, exitZone.x - startZone.x);
           ratio = clamp((player.x - startZone.x) / span, 0, 1);
         }
-        const prefix = state.hasCheckpoint ? "2/3" : "1/2";
         return {
-          text: `${prefix} · STEP 2 EXIT`,
-          pct: Math.round(55 + ratio * 45),
-          meter: "meter-amber"
+          text: "3/4 · REACH EXIT BAY",
+          pct: Math.round(75 + ratio * 22),
+          meter: "meter-emerald"
         };
       }
-      const totalLabel = state.hasCheckpoint ? "3/3" : "2/2";
-      return { text: `${totalLabel} · CLEARED`, pct: 100, meter: "meter-emerald" };
+      return { text: "4/4 · LEVEL 1 CLEAR", pct: 100, meter: "meter-emerald" };
     }
 
     sync(state, { player, startZone, exitZone } = {}) {
@@ -1206,10 +1208,17 @@
         predictionOverlay: true,
         predictionLocked: false,
         predictionFeedback: "",
+        predictionFeedbackTone: "success",
         predictionFeedbackTimer: 0,
         targetUnitId: "P-01",
         hasCheckpoint: false,
         step1Cleared: false,
+        cycleGateX: 664,
+        cycleNavigated: false,
+        exitUnlocked: false,
+        levelCompleted: false,
+        completionSummary: null,
+        exitPulse: 0,
         detected: false,
         detectionCount: 0,
         activeZoneLabel: "",
@@ -1256,6 +1265,7 @@
     loadLevel(levelNumber) {
       const layout = LEVEL_LAYOUTS[levelNumber] || LEVEL_LAYOUTS[1];
       this.currentLayoutName = layout.name;
+      this.state.cycleGateX = layout.cycleGateX || 664;
       this.walkablePaths = layout.walkablePaths.map((rect) => ({ ...rect }));
       this.guideLines = (layout.guideLines || []).map((line) => ({ ...line }));
       this.floorHints = (layout.floorHints || []).map((hint) => ({ ...hint }));
@@ -1298,6 +1308,11 @@
       this.player.reset(spawnX, spawnY);
       this.state.collisionActive = false;
       this.state.step1Cleared = false;
+      this.state.cycleNavigated = false;
+      this.state.exitUnlocked = false;
+      this.state.levelCompleted = false;
+      this.state.completionSummary = null;
+      this.state.exitPulse = 0;
       this.state.atBoundary = false;
       this.state.obstacleContact = false;
       this.state.lastCollidedLabel = "";
@@ -1320,7 +1335,7 @@
       this.state.predictionLocked = false;
       this.state.predictionFeedback = "";
       this.state.predictionFeedbackTimer = 0;
-      if (this.state.mode === "ALERT") {
+      if (this.state.mode === "COMPLETE" || this.state.mode === "ALERT") {
         this.state.score = 0;
       }
       if (this.securityCycle) {
@@ -1498,10 +1513,12 @@
         this.state.predictionLocked = true;
         this.state.score += 50;
         this.state.predictionFeedback = "PATTERN SYNCED (+50)";
+        this.state.predictionFeedbackTone = "success";
         this.state.predictionFeedbackTimer = 2.2;
         this.state.mode = "ACTIVE";
       } else {
         this.state.predictionFeedback = "MISREAD CYCLE — WATCH GHOST PATH";
+        this.state.predictionFeedbackTone = "warning";
         this.state.predictionFeedbackTimer = 1.8;
       }
       this.syncHUD();
@@ -1590,6 +1607,7 @@
       if (this.state.alertFlash > 0) {
         this.state.alertFlash = Math.max(0, this.state.alertFlash - dt);
       }
+      this.state.exitPulse = (this.state.exitPulse + dt * 2.5) % (Math.PI * 2);
 
       for (const obs of this.obstacles) {
         obs.update(dt);
@@ -1656,21 +1674,104 @@
         this.state.alertLevel = this.state.detectionCount > 0 ? "CAUTION" : "CLEAR";
       }
 
+      this.updateLevelProgression();
+      this.checkLevelCompletion();
+
+      this.syncHUD();
+    }
+
+    isPlayerInsideZone(zone) {
+      if (!zone || zone.active === false) return false;
+      const centerX = this.player.x + this.player.width / 2;
+      const centerY = this.player.y + this.player.height / 2;
+      return (
+        centerX >= zone.x &&
+        centerX <= zone.x + zone.width &&
+        centerY >= zone.y &&
+        centerY <= zone.y + zone.height
+      );
+    }
+
+    hasNavigatedSecurityCycle() {
+      const step1Satisfied = !this.checkpointZone || this.state.step1Cleared;
+      const passedPatrolLine = this.player.x >= this.state.cycleGateX;
+      const cleanStatus = !this.state.detected && this.player.invulnerableTimer <= 0;
+      return this.state.predictionLocked && step1Satisfied && passedPatrolLine && cleanStatus;
+    }
+
+    updateLevelProgression() {
       if (this.checkpointZone && !this.state.step1Cleared && this.player.collidesWith(this.checkpointZone)) {
         this.state.step1Cleared = true;
         this.state.score += 25;
         this.state.predictionFeedback = "STEP 1 COMPLETE (+25)";
+        this.state.predictionFeedbackTone = "success";
         this.state.predictionFeedbackTimer = 1.6;
       }
 
-      const reachedExit = this.player.collidesWith(this.exitZone);
-      if (reachedExit && !this.state.collisionActive && this.state.mode === "ACTIVE") {
-        this.state.collisionActive = true;
-        this.state.score += 100;
-        this.state.mode = "COMPLETE";
+      if (!this.state.cycleNavigated && this.hasNavigatedSecurityCycle()) {
+        this.state.cycleNavigated = true;
+        this.state.exitUnlocked = true;
+        this.state.score += 25;
+        this.state.predictionFeedback = "SECURITY CYCLE CLEARED · EXIT OPEN (+25)";
+        this.state.predictionFeedbackTone = "success";
+        this.state.predictionFeedbackTimer = 2.0;
+      }
+    }
+
+    checkLevelCompletion() {
+      if (this.state.mode !== "ACTIVE" || this.state.levelCompleted) {
+        return false;
+      }
+      if (!this.isPlayerInsideZone(this.exitZone)) {
+        return false;
       }
 
-      this.syncHUD();
+      if (!this.state.exitUnlocked) {
+        if (this.state.predictionFeedbackTimer <= 0) {
+          this.state.predictionFeedback = "CLEAR SECURITY CYCLE BEFORE EXTRACTION";
+          this.state.predictionFeedbackTone = "warning";
+          this.state.predictionFeedbackTimer = 1.4;
+        }
+        return false;
+      }
+
+      if (this.state.detected || this.player.invulnerableTimer > 0) {
+        if (this.state.predictionFeedbackTimer <= 0) {
+          this.state.predictionFeedback = "EVADE SENSOR LOCK TO COMPLETE EXTRACTION";
+          this.state.predictionFeedbackTone = "warning";
+          this.state.predictionFeedbackTimer = 1.4;
+        }
+        return false;
+      }
+
+      this.completeLevel();
+      return true;
+    }
+
+    completeLevel() {
+      this.state.levelCompleted = true;
+      this.state.collisionActive = true;
+      this.state.mode = "COMPLETE";
+      this.player.setInputVector(0, 0);
+
+      const baseBonus = 100;
+      const stealthClear = this.state.detectionCount === 0;
+      const stealthBonus = stealthClear ? 50 : 0;
+      const integrityBonus = Math.round(this.state.integrity * 0.5);
+      this.state.score += baseBonus + stealthBonus + integrityBonus;
+
+      this.state.completionSummary = {
+        level: this.state.level,
+        time: this.state.shiftTime,
+        cyclesUsed: this.state.cycleNumber,
+        integrity: this.state.integrity,
+        detections: this.state.detectionCount,
+        stealthClear,
+        baseBonus,
+        stealthBonus,
+        integrityBonus,
+        totalScore: this.state.score
+      };
     }
 
     drawBackground(ctx) {
@@ -1778,6 +1879,58 @@
       ctx.restore();
     }
 
+    drawExitZone(ctx) {
+      const zone = this.exitZone;
+      if (!zone) return;
+
+      const unlocked = this.state.exitUnlocked || this.state.levelCompleted;
+      const pulse = 0.5 + 0.5 * Math.sin(this.state.exitPulse);
+
+      ctx.save();
+      ctx.fillStyle = unlocked
+        ? `rgba(52, 211, 153, ${0.18 + pulse * 0.14})`
+        : "rgba(148, 163, 184, 0.1)";
+      ctx.fillRect(zone.x, zone.y, zone.width, zone.height);
+
+      ctx.strokeStyle = unlocked ? "#34d399" : "#fbbf24";
+      ctx.lineWidth = unlocked ? 2.5 : 1.8;
+      ctx.setLineDash(unlocked ? [8, 4] : [4, 4]);
+      ctx.strokeRect(zone.x, zone.y, zone.width, zone.height);
+      ctx.setLineDash([]);
+
+      const cx = zone.x + zone.width / 2;
+      const cy = zone.y + zone.height / 2;
+
+      if (unlocked) {
+        ctx.strokeStyle = `rgba(52, 211, 153, ${0.45 + pulse * 0.45})`;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(cx, cy, 14 + pulse * 6, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.fillStyle = "#34d399";
+        ctx.beginPath();
+        ctx.moveTo(cx + 8, cy);
+        ctx.lineTo(cx - 4, cy - 7);
+        ctx.lineTo(cx - 4, cy + 7);
+        ctx.closePath();
+        ctx.fill();
+      } else {
+        ctx.strokeStyle = "rgba(251, 191, 36, 0.55)";
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(cx - 8, cy - 5, 16, 12);
+        ctx.beginPath();
+        ctx.arc(cx, cy - 5, 5, Math.PI, 0);
+        ctx.stroke();
+      }
+
+      ctx.fillStyle = unlocked ? "#34d399" : "#fbbf24";
+      ctx.font = "700 11px Consolas, monospace";
+      ctx.textAlign = "center";
+      ctx.fillText(unlocked ? "EXIT [OPEN]" : "EXIT [LOCKED]", cx, zone.y - 6);
+      ctx.restore();
+    }
+
     drawBoundaries(ctx) {
       const { left, top, width, height, right, bottom } = this.bounds;
       ctx.save();
@@ -1846,7 +1999,7 @@
 
       ctx.textAlign = "right";
       if (this.state.predictionFeedbackTimer > 0 && this.state.predictionFeedback) {
-        ctx.fillStyle = this.state.predictionLocked ? "#34d399" : "#fbbf24";
+        ctx.fillStyle = this.state.predictionFeedbackTone === "warning" ? "#fbbf24" : "#34d399";
         ctx.fillText(this.state.predictionFeedback, this.bounds.right - 12, this.bounds.top + 18);
       } else if (this.state.detected || this.state.alertFlash > 0) {
         ctx.fillStyle = "#f87171";
@@ -1931,6 +2084,86 @@
       ctx.restore();
     }
 
+    drawCompletionOverlay(ctx) {
+      const summary = this.state.completionSummary;
+      const cx = this.width / 2;
+      const cy = this.height / 2;
+      const cardW = 540;
+      const cardH = 236;
+      const cardX = cx - cardW / 2;
+      const cardY = cy - cardH / 2;
+
+      ctx.save();
+      ctx.fillStyle = "rgba(4, 7, 14, 0.84)";
+      ctx.fillRect(0, 0, this.width, this.height);
+
+      ctx.fillStyle = "rgba(14, 22, 40, 0.96)";
+      ctx.strokeStyle = "#34d399";
+      ctx.lineWidth = 2;
+      drawRoundedRect(ctx, cardX, cardY, cardW, cardH, 10);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "#34d399";
+      ctx.font = "700 11px Consolas, monospace";
+      ctx.textAlign = "center";
+      ctx.fillText(
+        summary && summary.stealthClear
+          ? "EXTRACTION CONFIRMED // GHOST CLEAR"
+          : "EXTRACTION CONFIRMED // SECURITY CYCLE CLEARED",
+        cx,
+        cardY + 28
+      );
+
+      ctx.fillStyle = "#e2e8f0";
+      ctx.font = "700 30px 'Segoe UI', sans-serif";
+      ctx.fillText(`LEVEL ${this.state.level} COMPLETE`, cx, cardY + 64);
+
+      if (summary) {
+        const metrics = [
+          { label: "SHIFT TIME", value: `${summary.time.toFixed(1)}s` },
+          { label: "CYCLES", value: `C${String(summary.cyclesUsed).padStart(2, "0")}` },
+          { label: "INTEGRITY", value: `${summary.integrity}%` },
+          { label: "SCORE", value: String(summary.totalScore).padStart(4, "0") }
+        ];
+        const boxW = 112;
+        const gap = 12;
+        const startX = cx - (metrics.length * boxW + (metrics.length - 1) * gap) / 2;
+        const boxY = cardY + 90;
+
+        for (let i = 0; i < metrics.length; i++) {
+          const mx = startX + i * (boxW + gap);
+          ctx.fillStyle = "rgba(7, 11, 20, 0.9)";
+          ctx.strokeStyle = "rgba(56, 189, 248, 0.35)";
+          ctx.lineWidth = 1;
+          drawRoundedRect(ctx, mx, boxY, boxW, 56, 6);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = "#94a3b8";
+          ctx.font = "600 10px Consolas, monospace";
+          ctx.fillText(metrics[i].label, mx + boxW / 2, boxY + 20);
+
+          ctx.fillStyle = "#38bdf8";
+          ctx.font = "700 16px Consolas, monospace";
+          ctx.fillText(metrics[i].value, mx + boxW / 2, boxY + 42);
+        }
+
+        ctx.fillStyle = "#94a3b8";
+        ctx.font = "600 11px Consolas, monospace";
+        ctx.fillText(
+          `BONUSES: EXIT +${summary.baseBonus} · INTEGRITY +${summary.integrityBonus} · STEALTH +${summary.stealthBonus}`,
+          cx,
+          cardY + 174
+        );
+      }
+
+      ctx.fillStyle = "#34d399";
+      ctx.font = "700 13px Consolas, monospace";
+      ctx.fillText("PRESS SPACE OR CLICK TO REPLAY LEVEL 1", cx, cardY + 208);
+      ctx.restore();
+    }
+
     render() {
       const ctx = this.ctx;
       ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
@@ -1947,7 +2180,7 @@
         const cpLabel = this.state.step1Cleared ? "STEP 1 OK" : "STEP 2 GATE";
         this.drawZone(ctx, this.checkpointZone, cpColor, cpLabel);
       }
-      this.drawZone(ctx, this.exitZone, "#34d399", "EXIT BAY");
+      this.drawExitZone(ctx);
 
       for (const zone of this.detectionZones) {
         zone.draw(ctx);
@@ -1995,7 +2228,7 @@
       } else if (this.state.mode === "PAUSED") {
         this.drawOverlay(ctx, "SHIFT PAUSED", "PRESS P TO RESUME");
       } else if (this.state.mode === "COMPLETE") {
-        this.drawOverlay(ctx, "SECTOR CLEARED", "EXIT REACHED // PRESS SPACE OR R TO REPLAY");
+        this.drawCompletionOverlay(ctx);
       } else if (this.state.mode === "ALERT") {
         this.drawOverlay(ctx, "SHIFT COMPROMISED", "INTEGRITY LOST // PRESS SPACE OR R TO RETRY");
       }
