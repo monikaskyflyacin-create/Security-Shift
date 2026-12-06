@@ -107,6 +107,10 @@ body {
   color: var(--accent-amber);
 }
 
+.status-observe {
+  color: var(--accent-cyan);
+}
+
 .status-active {
   color: var(--accent-emerald);
 }

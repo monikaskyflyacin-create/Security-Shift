@@ -614,12 +614,32 @@
       return (t - dwell) / (1 - dwell * 2);
     }
 
-    evaluateAtTime(cycleTime) {
-      if (this.segments.length === 0 || this.totalLength <= 0) return;
+    getDirectionLabel(angle) {
+      const cos = Math.cos(angle);
+      const sin = Math.sin(angle);
+      if (Math.abs(cos) >= Math.abs(sin)) {
+        return cos >= 0 ? "RIGHT" : "LEFT";
+      }
+      return sin >= 0 ? "DOWN" : "UP";
+    }
+
+    /**
+     * Pure deterministic sampling of patrol position and heading at any cycleTime.
+     */
+    sampleAtTime(cycleTime) {
+      if (this.segments.length === 0 || this.totalLength <= 0) {
+        return {
+          x: this.x,
+          y: this.y,
+          facingAngle: this.facingAngle,
+          u: 0,
+          reversed: false,
+          directionLabel: this.getDirectionLabel(this.facingAngle)
+        };
+      }
 
       const rawCycle = cycleTime / this.period + this.phaseOffset;
       const u = ((rawCycle % 1) + 1) % 1;
-      this.pulsePhase = u;
 
       let progress = u;
       let reversed = false;
@@ -632,17 +652,43 @@
 
       const targetDist = progress * this.totalLength;
       let accumulated = 0;
+      let x = this.x;
+      let y = this.y;
+      let facingAngle = this.facingAngle;
 
       for (const seg of this.segments) {
         if (accumulated + seg.length >= targetDist || seg === this.segments[this.segments.length - 1]) {
           const localT = clamp((targetDist - accumulated) / seg.length, 0, 1);
-          this.x = seg.start.x + seg.dx * localT;
-          this.y = seg.start.y + seg.dy * localT;
-          this.facingAngle = reversed ? seg.angle + Math.PI : seg.angle;
+          x = seg.start.x + seg.dx * localT;
+          y = seg.start.y + seg.dy * localT;
+          facingAngle = reversed ? seg.angle + Math.PI : seg.angle;
           break;
         }
         accumulated += seg.length;
       }
+
+      return {
+        x,
+        y,
+        facingAngle,
+        u,
+        reversed,
+        directionLabel: this.getDirectionLabel(facingAngle)
+      };
+    }
+
+    getNextCycleDirection(cycleTime) {
+      const nextSample = this.sampleAtTime(cycleTime + this.period * 0.5);
+      return nextSample.directionLabel;
+    }
+
+    evaluateAtTime(cycleTime) {
+      const sample = this.sampleAtTime(cycleTime);
+      this.x = sample.x;
+      this.y = sample.y;
+      this.facingAngle = sample.facingAngle;
+      this.pulsePhase = sample.u;
+      this.currentDirection = sample.directionLabel;
     }
 
     drawTrack(ctx) {
@@ -773,6 +819,101 @@
     }
   }
 
+  /**
+   * Projects deterministic lookahead ghost positions and directional vectors
+   * so the player can observe live patrol movement and predict the next cycle.
+   */
+  class SecurityPredictor {
+    constructor({ lookaheadOffsets = [0.75, 1.5] } = {}) {
+      this.lookaheadOffsets = lookaheadOffsets;
+    }
+
+    draw(ctx, cycleSystem, { highlightUnitId = null } = {}) {
+      if (!cycleSystem) return;
+      const tNow = cycleSystem.elapsed;
+
+      ctx.save();
+      for (const unit of cycleSystem.units) {
+        const halfW = unit.width / 2;
+        const halfH = unit.height / 2;
+        const nowCx = unit.x + halfW;
+        const nowCy = unit.y + halfH;
+
+        let prevCx = nowCx;
+        let prevCy = nowCy;
+
+        for (let i = 0; i < this.lookaheadOffsets.length; i++) {
+          const offset = this.lookaheadOffsets[i];
+          const future = unit.sampleAtTime(tNow + offset);
+          const fx = future.x + halfW;
+          const fy = future.y + halfH;
+          const alpha = i === 0 ? 0.55 : 0.3;
+
+          // Trajectory link from current/previous sample to future ghost
+          ctx.strokeStyle = `rgba(56, 189, 248, ${alpha})`;
+          ctx.lineWidth = 1.5;
+          ctx.setLineDash([4, 4]);
+          ctx.beginPath();
+          ctx.moveTo(prevCx, prevCy);
+          ctx.lineTo(fx, fy);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          // Ghost silhouette box
+          ctx.save();
+          ctx.translate(fx, fy);
+          ctx.rotate(future.facingAngle);
+          ctx.strokeStyle = `rgba(56, 189, 248, ${alpha + 0.15})`;
+          ctx.fillStyle = `rgba(56, 189, 248, ${alpha * 0.25})`;
+          ctx.lineWidth = 1.5;
+          drawRoundedRect(ctx, -10, -10, 20, 20, 4);
+          ctx.fill();
+          ctx.stroke();
+
+          // Predicted heading chevron
+          ctx.fillStyle = `rgba(125, 211, 252, ${alpha + 0.25})`;
+          ctx.beginPath();
+          ctx.moveTo(8, 0);
+          ctx.lineTo(2, -4);
+          ctx.lineTo(2, 4);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+
+          // Lookahead timestamp badge on first ghost
+          if (i === 0) {
+            ctx.fillStyle = "rgba(125, 211, 252, 0.85)";
+            ctx.font = "600 9px Consolas, monospace";
+            ctx.textAlign = "center";
+            ctx.fillText(`+${offset.toFixed(1)}s`, fx, fy - 14);
+          }
+
+          prevCx = fx;
+          prevCy = fy;
+        }
+
+        // Highlight the target observation unit
+        if (highlightUnitId && unit.id === highlightUnitId) {
+          ctx.strokeStyle = "#38bdf8";
+          ctx.lineWidth = 2;
+          ctx.setLineDash([5, 3]);
+          ctx.strokeRect(unit.x - 6, unit.y - 6, unit.width + 12, unit.height + 12);
+          ctx.setLineDash([]);
+
+          ctx.fillStyle = "#7dd3fc";
+          ctx.font = "700 10px Consolas, monospace";
+          ctx.textAlign = "center";
+          ctx.fillText(
+            `${unit.id}: ${unit.currentDirection}`,
+            nowCx,
+            unit.y - 10
+          );
+        }
+      }
+      ctx.restore();
+    }
+  }
+
   class SecurityShiftGame {
     constructor(canvas) {
       this.canvas = canvas;
@@ -799,7 +940,7 @@
       this.scanOffset = this.bounds.top;
 
       this.state = {
-        mode: "STANDBY", // STANDBY | ACTIVE | PAUSED | COMPLETE | ALERT
+        mode: "STANDBY", // STANDBY | OBSERVE | ACTIVE | PAUSED | COMPLETE | ALERT
         level: 1,
         maxLevels: GAME_CONFIG.maxLevels,
         score: 0,
@@ -808,6 +949,11 @@
         cycleNumber: 1,
         cycleProgress: 0,
         cyclePhase: "ALPHA",
+        predictionOverlay: true,
+        predictionLocked: false,
+        predictionFeedback: "",
+        predictionFeedbackTimer: 0,
+        targetUnitId: "P-01",
         alertFlash: 0,
         collisionActive: false,
         atBoundary: false,
@@ -815,6 +961,11 @@
         lastCollidedLabel: "",
         onWalkablePath: true
       };
+
+      this.predictionButtons = [
+        { x: 560, y: 486, width: 98, height: 26, keyLabel: "1", value: "DOWN" },
+        { x: 668, y: 486, width: 98, height: 26, keyLabel: "2", value: "UP" }
+      ];
 
       this.playerSpeed = 240;
       this.player = new Player({
@@ -830,6 +981,7 @@
       this.walkablePaths = [];
       this.obstacles = [];
       this.securityCycle = null;
+      this.predictor = new SecurityPredictor();
 
       this.loadLevel(this.state.level);
       this.configureCanvas();
@@ -877,6 +1029,9 @@
       this.state.shiftTime = 0;
       this.state.integrity = 100;
       this.state.alertFlash = 0;
+      this.state.predictionLocked = false;
+      this.state.predictionFeedback = "";
+      this.state.predictionFeedbackTimer = 0;
       if (this.state.mode === "ALERT") {
         this.state.score = 0;
       }
@@ -887,7 +1042,7 @@
         this.state.cyclePhase = this.securityCycle.getCyclePhase();
       }
       this.resetPlayerToStart();
-      this.state.mode = "ACTIVE";
+      this.state.mode = "OBSERVE";
       this.syncHUD();
     }
 
@@ -990,6 +1145,12 @@
           } else if (this.state.mode === "COMPLETE" || this.state.mode === "ALERT") {
             this.restartShift();
           }
+        } else if (key === "1" && this.state.mode === "OBSERVE") {
+          this.submitPrediction("DOWN");
+        } else if (key === "2" && this.state.mode === "OBSERVE") {
+          this.submitPrediction("UP");
+        } else if (key === "v") {
+          this.state.predictionOverlay = !this.state.predictionOverlay;
         } else if (key === "p") {
           this.togglePause();
         } else if (key === "r") {
@@ -1001,17 +1162,65 @@
         this.activeCodes.delete(event.code);
       });
 
-      this.canvas.addEventListener("click", () => {
+      this.canvas.addEventListener("click", (event) => {
         if (this.state.mode === "STANDBY") {
           this.startShift();
+        } else if (this.state.mode === "OBSERVE") {
+          const pos = this.screenToCanvas(event.clientX, event.clientY);
+          for (const btn of this.predictionButtons) {
+            if (
+              pos.x >= btn.x &&
+              pos.x <= btn.x + btn.width &&
+              pos.y >= btn.y &&
+              pos.y <= btn.y + btn.height
+            ) {
+              this.submitPrediction(btn.value);
+              break;
+            }
+          }
         } else if (this.state.mode === "COMPLETE" || this.state.mode === "ALERT") {
           this.restartShift();
         }
       });
     }
 
+    getTargetObservationUnit() {
+      if (!this.securityCycle) return null;
+      return (
+        this.securityCycle.units.find((u) => u.id === this.state.targetUnitId) ||
+        this.securityCycle.units[0] ||
+        null
+      );
+    }
+
+    submitPrediction(predictedDirection) {
+      if (this.state.mode !== "OBSERVE" || !this.securityCycle) return;
+      const targetUnit = this.getTargetObservationUnit();
+      if (!targetUnit) {
+        this.state.mode = "ACTIVE";
+        this.syncHUD();
+        return;
+      }
+
+      const expectedNext = targetUnit.getNextCycleDirection(this.securityCycle.elapsed);
+      if (predictedDirection === expectedNext) {
+        this.state.predictionLocked = true;
+        this.state.score += 50;
+        this.state.predictionFeedback = "PATTERN SYNCED (+50)";
+        this.state.predictionFeedbackTimer = 2.2;
+        this.state.mode = "ACTIVE";
+      } else {
+        this.state.predictionFeedback = "MISREAD CYCLE — WATCH GHOST PATH";
+        this.state.predictionFeedbackTimer = 1.8;
+      }
+      this.syncHUD();
+    }
+
     startShift() {
-      this.state.mode = "ACTIVE";
+      this.state.mode = "OBSERVE";
+      this.state.predictionLocked = false;
+      this.state.predictionFeedback = "";
+      this.state.predictionFeedbackTimer = 0;
       this.syncHUD();
     }
 
@@ -1039,6 +1248,8 @@
       status.className = "hud-value";
       if (this.state.mode === "ACTIVE") {
         status.classList.add("status-active");
+      } else if (this.state.mode === "OBSERVE") {
+        status.classList.add("status-observe");
       } else if (this.state.mode === "PAUSED") {
         status.classList.add("status-paused");
       } else if (this.state.mode === "COMPLETE") {
@@ -1077,7 +1288,26 @@
       this.scanOffset =
         this.bounds.top + ((this.scanOffset - this.bounds.top + dt * 55) % span);
 
-      if (this.state.mode !== "ACTIVE") {
+      if (this.state.predictionFeedbackTimer > 0) {
+        this.state.predictionFeedbackTimer = Math.max(
+          0,
+          this.state.predictionFeedbackTimer - dt
+        );
+      }
+
+      if (this.state.mode !== "ACTIVE" && this.state.mode !== "OBSERVE") {
+        return;
+      }
+
+      if (this.securityCycle) {
+        this.securityCycle.update(dt);
+        this.state.cycleNumber = this.securityCycle.getCycleNumber();
+        this.state.cycleProgress = this.securityCycle.getCycleProgress();
+        this.state.cyclePhase = this.securityCycle.getCyclePhase();
+      }
+
+      if (this.state.mode === "OBSERVE") {
+        this.syncHUD();
         return;
       }
 
@@ -1088,13 +1318,6 @@
 
       for (const obs of this.obstacles) {
         obs.update(dt);
-      }
-
-      if (this.securityCycle) {
-        this.securityCycle.update(dt);
-        this.state.cycleNumber = this.securityCycle.getCycleNumber();
-        this.state.cycleProgress = this.securityCycle.getCycleProgress();
-        this.state.cyclePhase = this.securityCycle.getCyclePhase();
       }
 
       this.handlePlayerInput();
@@ -1301,7 +1524,10 @@
       ctx.fillRect(barX, barY, barWidth * this.state.cycleProgress, barHeight);
 
       ctx.textAlign = "right";
-      if (this.state.alertFlash > 0) {
+      if (this.state.predictionFeedbackTimer > 0 && this.state.predictionFeedback) {
+        ctx.fillStyle = this.state.predictionLocked ? "#34d399" : "#fbbf24";
+        ctx.fillText(this.state.predictionFeedback, this.bounds.right - 12, this.bounds.top + 18);
+      } else if (this.state.alertFlash > 0) {
         ctx.fillStyle = "#f87171";
         ctx.fillText("SECURITY BREACH DETECTED", this.bounds.right - 12, this.bounds.top + 18);
       } else if (this.state.collisionActive) {
@@ -1314,6 +1540,51 @@
       } else if (this.state.atBoundary) {
         ctx.fillStyle = "#fbbf24";
         ctx.fillText("PERIMETER BOUNDARY", this.bounds.right - 12, this.bounds.top + 18);
+      } else if (this.state.mode === "ACTIVE") {
+        ctx.fillStyle = this.state.predictionOverlay ? "#38bdf8" : "rgba(148, 163, 184, 0.7)";
+        ctx.fillText(
+          this.state.predictionOverlay ? "PREDICTOR: ON [V]" : "PREDICTOR: OFF [V]",
+          this.bounds.right - 12,
+          this.bounds.top + 18
+        );
+      }
+      ctx.restore();
+    }
+
+    drawObservationBar(ctx) {
+      const target = this.getTargetObservationUnit();
+      const currentDir = target ? target.currentDirection : "DOWN";
+
+      ctx.save();
+      ctx.fillStyle = "rgba(7, 11, 20, 0.94)";
+      ctx.strokeStyle = "#38bdf8";
+      ctx.lineWidth = 1.5;
+      drawRoundedRect(ctx, 160, 483, 640, 32, 6);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.textAlign = "left";
+      ctx.font = "700 12px Consolas, monospace";
+      if (this.state.predictionFeedbackTimer > 0 && this.state.predictionFeedback) {
+        ctx.fillStyle = "#fbbf24";
+        ctx.fillText(this.state.predictionFeedback, 176, 503);
+      } else {
+        ctx.fillStyle = "#e2e8f0";
+        ctx.fillText(`OBSERVE P-01 [${currentDir}] · PREDICT NEXT CYCLE:`, 176, 503);
+      }
+
+      for (const btn of this.predictionButtons) {
+        ctx.fillStyle = "rgba(14, 22, 40, 0.95)";
+        ctx.strokeStyle = "rgba(56, 189, 248, 0.7)";
+        ctx.lineWidth = 1.5;
+        drawRoundedRect(ctx, btn.x, btn.y, btn.width, btn.height, 4);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = "#7dd3fc";
+        ctx.font = "700 12px Consolas, monospace";
+        ctx.textAlign = "center";
+        ctx.fillText(`[${btn.keyLabel}] ${btn.value}`, btn.x + btn.width / 2, btn.y + 17);
       }
       ctx.restore();
     }
@@ -1361,6 +1632,16 @@
 
       this.drawBoundaries(ctx);
 
+      if (
+        this.securityCycle &&
+        (this.state.mode === "OBSERVE" ||
+          (this.state.mode === "ACTIVE" && this.state.predictionOverlay))
+      ) {
+        this.predictor.draw(ctx, this.securityCycle, {
+          highlightUnitId: this.state.mode === "OBSERVE" ? this.state.targetUnitId : null
+        });
+      }
+
       if (this.securityCycle) {
         this.securityCycle.drawUnits(ctx);
       }
@@ -1376,7 +1657,9 @@
 
       this.drawCanvasHUD(ctx);
 
-      if (this.state.mode === "STANDBY") {
+      if (this.state.mode === "OBSERVE") {
+        this.drawObservationBar(ctx);
+      } else if (this.state.mode === "STANDBY") {
         this.drawOverlay(ctx, GAME_CONFIG.title, "PRESS SPACE OR CLICK TO BEGIN SHIFT");
       } else if (this.state.mode === "PAUSED") {
         this.drawOverlay(ctx, "SHIFT PAUSED", "PRESS P TO RESUME");
@@ -1412,6 +1695,7 @@
     Player,
     SecurityPatrol,
     SecurityCycleSystem,
+    SecurityPredictor,
     checkSpriteCollision,
     getCollisionOverlap,
     resolveStaticCollisions,
