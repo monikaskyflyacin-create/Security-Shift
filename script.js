@@ -119,6 +119,48 @@
             { x: 740, y: 382 }
           ]
         }
+      ],
+      detectionZones: [
+        {
+          id: "D-01",
+          label: "WEST MOTION GRID",
+          x: 344,
+          y: 174,
+          width: 72,
+          height: 34,
+          activeWindow: [0.05, 0.48],
+          warningLead: 0.06
+        },
+        {
+          id: "D-02",
+          label: "EAST MOTION GRID",
+          x: 564,
+          y: 332,
+          width: 72,
+          height: 34,
+          activeWindow: [0.55, 0.98],
+          warningLead: 0.06
+        },
+        {
+          id: "D-03",
+          label: "CORE SENSOR PAD",
+          x: 248,
+          y: 230,
+          width: 64,
+          height: 80,
+          activeWindow: [0.55, 0.98],
+          warningLead: 0.06
+        },
+        {
+          id: "D-04",
+          label: "EXTRACTION LASER",
+          x: 794,
+          y: 234,
+          width: 34,
+          height: 72,
+          activeWindow: [0.35, 0.68],
+          warningLead: 0.06
+        }
       ]
     }
   };
@@ -691,6 +733,21 @@
       this.currentDirection = sample.directionLabel;
     }
 
+    /**
+     * Forward-projected active scanner detection area for this patrol unit.
+     */
+    getDetectionBounds() {
+      const reach = 20;
+      return {
+        x: this.x + Math.cos(this.facingAngle) * reach,
+        y: this.y + Math.sin(this.facingAngle) * reach,
+        width: this.width,
+        height: this.height,
+        active: this.active,
+        label: `${this.id} SCANNER`
+      };
+    }
+
     drawTrack(ctx) {
       if (this.waypoints.length < 2) return;
       ctx.save();
@@ -914,6 +971,138 @@
     }
   }
 
+  class SecurityDetectionZone extends Sprite {
+    constructor({
+      id = "D-00",
+      label = "DETECTION ZONE",
+      x = 0,
+      y = 0,
+      width = 64,
+      height = 64,
+      activeWindow = [0, 0.5],
+      warningLead = 0.06
+    } = {}) {
+      super({
+        x,
+        y,
+        width,
+        height,
+        color: "rgba(248, 113, 113, 0.22)",
+        label
+      });
+      this.id = id;
+      this.activeWindow = activeWindow;
+      this.warningLead = warningLead;
+      this.isActive = false;
+      this.isArming = false;
+      this.detectionPulse = 0;
+      this.scanPhase = 0;
+    }
+
+    isInCycleWindow(u, start, end) {
+      if (start <= end) {
+        return u >= start && u <= end;
+      }
+      return u >= start || u <= end;
+    }
+
+    updateForCycle(cycleProgress, dt) {
+      const [start, end] = this.activeWindow;
+      this.isActive = this.isInCycleWindow(cycleProgress, start, end);
+
+      const warnStart = ((start - this.warningLead) % 1 + 1) % 1;
+      this.isArming = !this.isActive && this.isInCycleWindow(cycleProgress, warnStart, start);
+
+      this.scanPhase = (this.scanPhase + dt * 2.4) % 1;
+      if (this.detectionPulse > 0) {
+        this.detectionPulse = Math.max(0, this.detectionPulse - dt);
+      }
+    }
+
+    triggerDetection() {
+      this.detectionPulse = 0.55;
+    }
+
+    draw(ctx) {
+      if (!this.active) return;
+
+      ctx.save();
+      const pulse = 0.6 + 0.4 * Math.sin(this.scanPhase * Math.PI * 2);
+
+      if (this.isActive) {
+        // Active laser / motion detection field
+        const fillAlpha = this.detectionPulse > 0 ? 0.36 : 0.16 + 0.08 * pulse;
+        ctx.fillStyle = `rgba(248, 113, 113, ${fillAlpha})`;
+        ctx.fillRect(this.x, this.y, this.width, this.height);
+
+        // Animated laser scan beams inside zone
+        ctx.beginPath();
+        ctx.rect(this.x, this.y, this.width, this.height);
+        ctx.clip();
+
+        ctx.strokeStyle = `rgba(248, 113, 113, ${0.45 + 0.35 * pulse})`;
+        ctx.lineWidth = 1.5;
+        const step = 12;
+        const shift = this.scanPhase * step;
+        for (let offset = -this.height; offset < this.width + this.height; offset += step) {
+          ctx.beginPath();
+          ctx.moveTo(this.x + offset + shift, this.y);
+          ctx.lineTo(this.x + offset + shift - this.height * 0.45, this.y + this.height);
+          ctx.stroke();
+        }
+      } else if (this.isArming) {
+        ctx.fillStyle = `rgba(251, 191, 36, ${0.12 + 0.1 * pulse})`;
+        ctx.fillRect(this.x, this.y, this.width, this.height);
+      } else {
+        ctx.fillStyle = "rgba(56, 189, 248, 0.05)";
+        ctx.fillRect(this.x, this.y, this.width, this.height);
+      }
+      ctx.restore();
+
+      // Crisp border & emitter nodes
+      ctx.save();
+      if (this.isActive) {
+        ctx.strokeStyle = this.detectionPulse > 0 ? "#fca5a5" : "#f87171";
+        ctx.lineWidth = this.detectionPulse > 0 ? 2.5 : 1.8;
+      } else if (this.isArming) {
+        ctx.strokeStyle = "#fbbf24";
+        ctx.lineWidth = 1.8;
+        ctx.setLineDash([5, 3]);
+      } else {
+        ctx.strokeStyle = "rgba(56, 189, 248, 0.22)";
+        ctx.lineWidth = 1;
+        ctx.setLineDash([4, 4]);
+      }
+      ctx.strokeRect(this.x, this.y, this.width, this.height);
+      ctx.setLineDash([]);
+
+      // Corner emitter dots
+      const dotColor = this.isActive
+        ? "#f87171"
+        : (this.isArming ? "#fbbf24" : "rgba(56, 189, 248, 0.35)");
+      ctx.fillStyle = dotColor;
+      const corners = [
+        [this.x, this.y],
+        [this.x + this.width, this.y],
+        [this.x, this.y + this.height],
+        [this.x + this.width, this.y + this.height]
+      ];
+      for (const [cx, cy] of corners) {
+        ctx.beginPath();
+        ctx.arc(cx, cy, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Status tag
+      ctx.font = "700 9px Consolas, monospace";
+      ctx.textAlign = "center";
+      ctx.fillStyle = dotColor;
+      const tag = this.isActive ? `${this.id} ACTIVE` : (this.isArming ? `${this.id} ARMING` : `${this.id} SAFE`);
+      ctx.fillText(tag, this.x + this.width / 2, this.y + this.height / 2 + 3);
+      ctx.restore();
+    }
+  }
+
   class SecurityShiftGame {
     constructor(canvas) {
       this.canvas = canvas;
@@ -931,6 +1120,7 @@
         cycle: document.getElementById("hud-cycle"),
         score: document.getElementById("hud-score"),
         integrity: document.getElementById("hud-integrity"),
+        alert: document.getElementById("hud-alert"),
         status: document.getElementById("hud-status"),
         viewportInfo: document.getElementById("viewport-info")
       };
@@ -954,6 +1144,10 @@
         predictionFeedback: "",
         predictionFeedbackTimer: 0,
         targetUnitId: "P-01",
+        detected: false,
+        detectionCount: 0,
+        activeZoneLabel: "",
+        alertLevel: "CLEAR",
         alertFlash: 0,
         collisionActive: false,
         atBoundary: false,
@@ -980,6 +1174,7 @@
       this.exitZone = null;
       this.walkablePaths = [];
       this.obstacles = [];
+      this.detectionZones = [];
       this.securityCycle = null;
       this.predictor = new SecurityPredictor();
 
@@ -1005,10 +1200,16 @@
       });
 
       this.obstacles = layout.obstacles.map((obs) => new Obstacle(obs));
+      this.detectionZones = (layout.detectionZones || []).map(
+        (zone) => new SecurityDetectionZone(zone)
+      );
       this.securityCycle = new SecurityCycleSystem({
         cycleDuration: layout.cycleDuration || 6.0,
         patrols: layout.patrols || []
       });
+      for (const zone of this.detectionZones) {
+        zone.updateForCycle(0, 0);
+      }
       this.resetPlayerToStart();
     }
 
@@ -1020,8 +1221,13 @@
       this.state.atBoundary = false;
       this.state.obstacleContact = false;
       this.state.lastCollidedLabel = "";
+      this.state.detected = false;
+      this.state.activeZoneLabel = "";
       for (const obs of this.obstacles) {
         obs.contactFlash = 0;
+      }
+      for (const zone of this.detectionZones) {
+        zone.detectionPulse = 0;
       }
     }
 
@@ -1029,6 +1235,8 @@
       this.state.shiftTime = 0;
       this.state.integrity = 100;
       this.state.alertFlash = 0;
+      this.state.detectionCount = 0;
+      this.state.alertLevel = "CLEAR";
       this.state.predictionLocked = false;
       this.state.predictionFeedback = "";
       this.state.predictionFeedbackTimer = 0;
@@ -1040,6 +1248,9 @@
         this.state.cycleNumber = this.securityCycle.getCycleNumber();
         this.state.cycleProgress = this.securityCycle.getCycleProgress();
         this.state.cyclePhase = this.securityCycle.getCyclePhase();
+      }
+      for (const zone of this.detectionZones) {
+        zone.updateForCycle(0, 0);
       }
       this.resetPlayerToStart();
       this.state.mode = "OBSERVE";
@@ -1234,7 +1445,7 @@
     }
 
     syncHUD() {
-      const { level, cycle, score, integrity, status } = this.hudElements;
+      const { level, cycle, score, integrity, alert, status } = this.hudElements;
       level.textContent = `${this.state.level} / ${this.state.maxLevels}`;
       if (cycle) {
         const cycleStr = String(this.state.cycleNumber).padStart(2, "0");
@@ -1243,6 +1454,20 @@
       }
       score.textContent = String(this.state.score).padStart(4, "0");
       integrity.textContent = `${this.state.integrity}%`;
+
+      if (alert) {
+        alert.textContent = this.state.alertLevel;
+        alert.className = "hud-value";
+        if (this.state.alertLevel === "LOCKDOWN") {
+          alert.classList.add("alert-lockdown");
+        } else if (this.state.alertLevel === "BREACH") {
+          alert.classList.add("alert-breach");
+        } else if (this.state.alertLevel === "CAUTION") {
+          alert.classList.add("alert-caution");
+        } else {
+          alert.classList.add("alert-clear");
+        }
+      }
 
       status.textContent = this.state.mode;
       status.className = "hud-value";
@@ -1306,6 +1531,10 @@
         this.state.cyclePhase = this.securityCycle.getCyclePhase();
       }
 
+      for (const zone of this.detectionZones) {
+        zone.updateForCycle(this.state.cycleProgress, dt);
+      }
+
       if (this.state.mode === "OBSERVE") {
         this.syncHUD();
         return;
@@ -1336,19 +1565,49 @@
         this.state.lastCollidedLabel = "";
       }
 
-      // Check sprite collision against active security cycle patrol units
-      if (this.securityCycle && this.player.invulnerableTimer <= 0) {
+      // Check sprite collision against active security detection zones and patrol sensors
+      let detectedByZone = null;
+      let detectedLabel = "";
+
+      for (const zone of this.detectionZones) {
+        if (zone.isActive && this.player.collidesWith(zone)) {
+          detectedByZone = zone;
+          detectedLabel = zone.label;
+          break;
+        }
+      }
+
+      if (!detectedLabel && this.securityCycle) {
         for (const unit of this.securityCycle.units) {
-          if (this.player.collidesWith(unit)) {
-            this.state.integrity = Math.max(0, this.state.integrity - 25);
-            this.state.alertFlash = 0.45;
-            this.player.invulnerableTimer = 1.2;
-            if (this.state.integrity <= 0) {
-              this.state.mode = "ALERT";
-            }
+          const sensorBox = unit.getDetectionBounds();
+          if (this.player.collidesWith(unit) || checkSpriteCollision(this.player, sensorBox)) {
+            detectedLabel = this.player.collidesWith(unit) ? unit.label : sensorBox.label;
             break;
           }
         }
+      }
+
+      if (detectedLabel) {
+        this.state.detected = true;
+        this.state.activeZoneLabel = detectedLabel;
+
+        if (this.player.invulnerableTimer <= 0) {
+          this.state.detectionCount += 1;
+          this.state.integrity = Math.max(0, this.state.integrity - 25);
+          this.state.alertFlash = 0.55;
+          this.player.invulnerableTimer = 1.2;
+          if (detectedByZone) {
+            detectedByZone.triggerDetection();
+          }
+          if (this.state.integrity <= 0) {
+            this.state.mode = "ALERT";
+          }
+        }
+        this.state.alertLevel = this.state.integrity <= 0 ? "LOCKDOWN" : "BREACH";
+      } else {
+        this.state.detected = false;
+        this.state.activeZoneLabel = "";
+        this.state.alertLevel = this.state.detectionCount > 0 ? "CAUTION" : "CLEAR";
       }
 
       const reachedExit = this.player.collidesWith(this.exitZone);
@@ -1527,9 +1786,10 @@
       if (this.state.predictionFeedbackTimer > 0 && this.state.predictionFeedback) {
         ctx.fillStyle = this.state.predictionLocked ? "#34d399" : "#fbbf24";
         ctx.fillText(this.state.predictionFeedback, this.bounds.right - 12, this.bounds.top + 18);
-      } else if (this.state.alertFlash > 0) {
+      } else if (this.state.detected || this.state.alertFlash > 0) {
         ctx.fillStyle = "#f87171";
-        ctx.fillText("SECURITY BREACH DETECTED", this.bounds.right - 12, this.bounds.top + 18);
+        const zoneTag = this.state.activeZoneLabel || "SECURITY ZONE";
+        ctx.fillText(`DETECTED: ${zoneTag}`, this.bounds.right - 12, this.bounds.top + 18);
       } else if (this.state.collisionActive) {
         ctx.fillStyle = "#34d399";
         ctx.fillText("EXIT REACHED", this.bounds.right - 12, this.bounds.top + 18);
@@ -1622,6 +1882,10 @@
       this.drawZone(ctx, this.startZone, "#38bdf8", "START BAY");
       this.drawZone(ctx, this.exitZone, "#34d399", "EXIT BAY");
 
+      for (const zone of this.detectionZones) {
+        zone.draw(ctx);
+      }
+
       if (this.securityCycle) {
         this.securityCycle.drawTracks(ctx);
       }
@@ -1696,6 +1960,7 @@
     SecurityPatrol,
     SecurityCycleSystem,
     SecurityPredictor,
+    SecurityDetectionZone,
     checkSpriteCollision,
     getCollisionOverlap,
     resolveStaticCollisions,
