@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Security Shift</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <main id="app" class="game-shell">
+    <header id="hud" class="hud-bar" aria-label="Game HUD">
+      <div class="hud-brand">
+        <span class="hud-badge">SYS-01</span>
+        <h1>SECURITY SHIFT</h1>
+      </div>
+
+      <div class="hud-stats">
+        <div class="hud-item">
+          <span class="hud-label">LEVEL</span>
+          <span id="hud-level" class="hud-value">1 / 4</span>
+        </div>
+        <div class="hud-item">
+          <span class="hud-label">SCORE</span>
+          <span id="hud-score" class="hud-value">0000</span>
+        </div>
+        <div class="hud-item">
+          <span class="hud-label">INTEGRITY</span>
+          <span id="hud-integrity" class="hud-value">100%</span>
+        </div>
+        <div class="hud-item">
+          <span class="hud-label">STATUS</span>
+          <span id="hud-status" class="hud-value status-standby">STANDBY</span>
+        </div>
+      </div>
+    </header>
+
+    <section class="canvas-stage" aria-label="Security Shift Playfield">
+      <canvas id="gameCanvas" width="960" height="540"></canvas>
+    </section>
+
+    <footer class="control-strip">
+      <span>Move: <kbd>WASD</kbd> / <kbd>Arrows</kbd></span>
+      <span>Start / Action: <kbd>Space</kbd></span>
+      <span>Pause: <kbd>P</kbd></span>
+    </footer>
+  </main>
+
+  <script src="script.js"></script>
+</body>
+</html>
