@@ -144,7 +144,7 @@
         { x: 786, y: 380, width: 36, height: 36, kind: "pillar", label: "SOUTH PILLAR" }
       ],
       cycleDuration: 6.0,
-      cycleGateX: 760,
+      cycleGateX: 790,
       predictionTargets: ["P-01", "P-02"],
       patrols: [
         {
@@ -1634,7 +1634,12 @@
         return { text: "1/4 · STEP 1 GATE", pct: 35, meter: "meter-cyan" };
       }
       if (!state.exitUnlocked && !state.levelCompleted) {
-        return { text: "2/4 · NAVIGATE CYCLE", pct: 60, meter: "meter-amber" };
+        const patrolTotal = state.totalPatrols || 1;
+        const hazardTotal = state.totalHazards || 0;
+        const label = hazardTotal > 0
+          ? `2/4 · EVADE ${state.clearedPatrolIds.length}/${patrolTotal}T · ${state.clearedHazardIds.length}/${hazardTotal}H`
+          : "2/4 · NAVIGATE CYCLE";
+        return { text: label, pct: 60, meter: "meter-amber" };
       }
       if (!state.levelCompleted && !state.collisionActive) {
         let ratio = 0;
@@ -1758,6 +1763,11 @@
         step1Cleared: false,
         cycleGateX: 664,
         cycleNavigated: false,
+        clearedPatrolIds: [],
+        clearedHazardIds: [],
+        totalPatrols: 1,
+        totalHazards: 0,
+        exitBlockedByBreach: false,
         exitUnlocked: false,
         levelCompleted: false,
         completionSummary: null,
@@ -1840,6 +1850,8 @@
       this.state.predictionTargets = (
         layout.predictionTargets || this.securityCycle.units.map((u) => u.id)
       ).slice();
+      this.state.totalPatrols = this.securityCycle.units.length;
+      this.state.totalHazards = this.hazards.length;
       this.state.predictionIndex = 0;
       this.state.targetUnitId = this.state.predictionTargets[0] || "P-01";
       for (const zone of this.detectionZones) {
@@ -1858,6 +1870,9 @@
       this.state.collisionActive = false;
       this.state.step1Cleared = false;
       this.state.cycleNavigated = false;
+      this.state.clearedPatrolIds = [];
+      this.state.clearedHazardIds = [];
+      this.state.exitBlockedByBreach = false;
       this.state.exitUnlocked = false;
       this.state.levelCompleted = false;
       this.state.completionSummary = null;
@@ -2406,15 +2421,59 @@
       );
     }
 
+    getPatrolClearanceX(unit) {
+      if (!unit) return this.state.cycleGateX;
+      const maxWaypointX = unit.waypoints && unit.waypoints.length > 0
+        ? Math.max(...unit.waypoints.map((pt) => pt.x))
+        : unit.x;
+      return maxWaypointX + unit.width;
+    }
+
+    getHazardClearanceX(hazard) {
+      if (!hazard) return this.state.cycleGateX;
+      if (hazard.kind === "pulse_node") {
+        return hazard.cx + hazard.maxRadius;
+      }
+      const maxWaypointX = hazard.waypoints && hazard.waypoints.length > 0
+        ? Math.max(...hazard.waypoints.map((pt) => pt.x))
+        : hazard.x;
+      return maxWaypointX + hazard.width;
+    }
+
     hasNavigatedSecurityCycle() {
       const step1Satisfied = !this.checkpointZone || this.state.step1Cleared;
+      const patrolsSatisfied = !this.securityCycle ||
+        this.state.clearedPatrolIds.length >= this.securityCycle.units.length;
+      const hazardsSatisfied = this.state.clearedHazardIds.length >= this.hazards.length;
       const passedPatrolLine = this.player.x >= this.state.cycleGateX;
       const cleanStatus = !this.state.detected && this.player.invulnerableTimer <= 0;
-      return this.state.predictionLocked && step1Satisfied && passedPatrolLine && cleanStatus;
+      return (
+        this.state.predictionLocked &&
+        step1Satisfied &&
+        patrolsSatisfied &&
+        hazardsSatisfied &&
+        passedPatrolLine &&
+        cleanStatus &&
+        !this.state.exitBlockedByBreach
+      );
     }
 
     updateLevelProgression() {
-      if (this.checkpointZone && !this.state.step1Cleared && this.player.collidesWith(this.checkpointZone)) {
+      const cleanStatus = !this.state.detected && this.player.invulnerableTimer <= 0;
+      const insideExit = this.isPlayerInsideZone(this.exitZone);
+
+      if (!insideExit && cleanStatus) {
+        this.state.exitBlockedByBreach = false;
+      } else if (insideExit && !this.state.exitUnlocked && !cleanStatus) {
+        this.state.exitBlockedByBreach = true;
+      }
+
+      if (
+        this.checkpointZone &&
+        !this.state.step1Cleared &&
+        cleanStatus &&
+        this.player.collidesWith(this.checkpointZone)
+      ) {
         this.state.step1Cleared = true;
         this.state.score += 25;
         this.state.predictionFeedback = "STEP 1 COMPLETE (+25)";
@@ -2422,11 +2481,28 @@
         this.state.predictionFeedbackTimer = 1.6;
       }
 
+      if (cleanStatus && (!this.checkpointZone || this.state.step1Cleared || this.player.x < (this.checkpointZone ? this.checkpointZone.x : Infinity))) {
+        if (this.securityCycle) {
+          for (const unit of this.securityCycle.units) {
+            if (!this.state.clearedPatrolIds.includes(unit.id) && this.player.x >= this.getPatrolClearanceX(unit)) {
+              this.state.clearedPatrolIds.push(unit.id);
+            }
+          }
+        }
+        for (const hazard of this.hazards) {
+          if (!this.state.clearedHazardIds.includes(hazard.id) && this.player.x >= this.getHazardClearanceX(hazard)) {
+            this.state.clearedHazardIds.push(hazard.id);
+          }
+        }
+      }
+
       if (!this.state.cycleNavigated && this.hasNavigatedSecurityCycle()) {
         this.state.cycleNavigated = true;
         this.state.exitUnlocked = true;
         this.state.score += 25;
-        this.state.predictionFeedback = "SECURITY CYCLE CLEARED · EXIT OPEN (+25)";
+        this.state.predictionFeedback = this.hazards.length > 0
+          ? "TARGETS & HAZARDS EVADED · EXIT OPEN (+25)"
+          : "SECURITY CYCLE CLEARED · EXIT OPEN (+25)";
         this.state.predictionFeedbackTone = "success";
         this.state.predictionFeedbackTimer = 2.0;
       }
@@ -2440,9 +2516,20 @@
         return false;
       }
 
+      if (this.state.exitBlockedByBreach) {
+        if (this.state.predictionFeedbackTimer <= 0) {
+          this.state.predictionFeedback = "STEP CLEAR OF EXIT TO CONFIRM EVASION";
+          this.state.predictionFeedbackTone = "warning";
+          this.state.predictionFeedbackTimer = 1.4;
+        }
+        return false;
+      }
+
       if (!this.state.exitUnlocked) {
         if (this.state.predictionFeedbackTimer <= 0) {
-          this.state.predictionFeedback = "CLEAR SECURITY CYCLE BEFORE EXTRACTION";
+          this.state.predictionFeedback = this.hazards.length > 0
+            ? "EVADE ALL TARGETS & HAZARDS BEFORE EXIT"
+            : "CLEAR SECURITY CYCLE BEFORE EXTRACTION";
           this.state.predictionFeedbackTone = "warning";
           this.state.predictionFeedbackTimer = 1.4;
         }
@@ -2481,6 +2568,10 @@
         cyclesUsed: this.state.cycleNumber,
         integrity: this.state.integrity,
         detections: this.state.detectionCount,
+        patrolsCleared: this.state.clearedPatrolIds.length,
+        totalPatrols: this.securityCycle ? this.securityCycle.units.length : 0,
+        hazardsCleared: this.state.clearedHazardIds.length,
+        totalHazards: this.hazards.length,
         stealthClear,
         baseBonus,
         stealthBonus,
@@ -2817,8 +2908,8 @@
       const summary = this.state.completionSummary;
       const cx = this.width / 2;
       const cy = this.height / 2;
-      const cardW = 540;
-      const cardH = 236;
+      const cardW = 560;
+      const cardH = 256;
       const cardX = cx - cardW / 2;
       const cardY = cy - cardH / 2;
 
@@ -2878,12 +2969,20 @@
           ctx.fillText(metrics[i].value, mx + boxW / 2, boxY + 42);
         }
 
+        ctx.fillStyle = "#7dd3fc";
+        ctx.font = "600 11px Consolas, monospace";
+        ctx.fillText(
+          `TARGETS EVADED: ${summary.patrolsCleared}/${summary.totalPatrols} · HAZARDS CLEARED: ${summary.hazardsCleared}/${summary.totalHazards} · BREACHES: ${summary.detections}`,
+          cx,
+          cardY + 170
+        );
+
         ctx.fillStyle = "#94a3b8";
         ctx.font = "600 11px Consolas, monospace";
         ctx.fillText(
           `BONUSES: EXIT +${summary.baseBonus} · INTEGRITY +${summary.integrityBonus} · STEALTH +${summary.stealthBonus} · SYNC +${summary.accuracyBonus}`,
           cx,
-          cardY + 174
+          cardY + 190
         );
       }
 
@@ -2895,7 +2994,7 @@
           ? `PRESS SPACE OR CLICK FOR LEVEL ${this.state.level + 1} · [R] REPLAY`
           : `PRESS SPACE OR CLICK TO REPLAY LEVEL ${this.state.level}`,
         cx,
-        cardY + 208
+        cardY + 226
       );
       ctx.restore();
     }
