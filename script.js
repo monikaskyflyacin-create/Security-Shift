@@ -783,10 +783,19 @@
 
     updateForCycle(elapsed, dt) {
       super.update(dt);
+      const prevX = this.x;
+      const prevY = this.y;
       const pos = this.sampleAtTime(elapsed);
       this.x = pos.x;
       this.y = pos.y;
       this.cycleU = pos.u;
+      if (dt > 0) {
+        this.vx = (this.x - prevX) / dt;
+        this.vy = (this.y - prevY) / dt;
+      } else {
+        this.vx = 0;
+        this.vy = 0;
+      }
     }
 
     drawTrack(ctx) {
@@ -1357,6 +1366,10 @@
       return this.getCycleProgress() < 0.5 ? "ALPHA" : "BETA";
     }
 
+    getCyclePolarity() {
+      return this.getCycleNumber() % 2 === 1 ? "PHASE-A" : "PHASE-B";
+    }
+
     getSecondaryCycleNumber() {
       if (!this.secondaryCycleDuration) return null;
       return Math.floor(this.elapsed / this.secondaryCycleDuration) + 1;
@@ -1409,9 +1422,12 @@
           const fx = future.x + halfW;
           const fy = future.y + halfH;
           const alpha = i === 0 ? 0.55 : 0.3;
+          const isAltB = unit.pattern === "alternating" && future.cycleMode === "ALT-B";
+          const rgb = isAltB ? "251, 191, 36" : "56, 189, 248";
+          const textRgb = isAltB ? "253, 230, 138" : "125, 211, 252";
 
           // Trajectory link from current/previous sample to future ghost
-          ctx.strokeStyle = `rgba(56, 189, 248, ${alpha})`;
+          ctx.strokeStyle = `rgba(${rgb}, ${alpha})`;
           ctx.lineWidth = 1.5;
           ctx.setLineDash([4, 4]);
           ctx.beginPath();
@@ -1424,15 +1440,15 @@
           ctx.save();
           ctx.translate(fx, fy);
           ctx.rotate(future.facingAngle);
-          ctx.strokeStyle = `rgba(56, 189, 248, ${alpha + 0.15})`;
-          ctx.fillStyle = `rgba(56, 189, 248, ${alpha * 0.25})`;
+          ctx.strokeStyle = `rgba(${rgb}, ${alpha + 0.15})`;
+          ctx.fillStyle = `rgba(${rgb}, ${alpha * 0.25})`;
           ctx.lineWidth = 1.5;
           drawRoundedRect(ctx, -10, -10, 20, 20, 4);
           ctx.fill();
           ctx.stroke();
 
           // Predicted heading chevron
-          ctx.fillStyle = `rgba(125, 211, 252, ${alpha + 0.25})`;
+          ctx.fillStyle = `rgba(${textRgb}, ${alpha + 0.25})`;
           ctx.beginPath();
           ctx.moveTo(8, 0);
           ctx.lineTo(2, -4);
@@ -1443,7 +1459,7 @@
 
           // Lookahead timestamp badge on first ghost
           if (i === 0) {
-            ctx.fillStyle = "rgba(125, 211, 252, 0.85)";
+            ctx.fillStyle = `rgba(${textRgb}, 0.85)`;
             ctx.font = "600 9px Consolas, monospace";
             ctx.textAlign = "center";
             ctx.fillText(`+${offset.toFixed(1)}s`, fx, fy - 14);
@@ -1464,8 +1480,9 @@
           ctx.fillStyle = "#7dd3fc";
           ctx.font = "700 10px Consolas, monospace";
           ctx.textAlign = "center";
+          const modeTag = unit.pattern === "alternating" ? ` [${unit.cycleMode}]` : "";
           ctx.fillText(
-            `${unit.id}: ${unit.currentDirection}`,
+            `${unit.id}${modeTag}: ${unit.currentDirection}`,
             nowCx,
             unit.y - 10
           );
@@ -1498,14 +1515,39 @@
           ctx.stroke();
         } else if (hazard.kind === "timed_laser") {
           const u = ((elapsed / hazard.period + hazard.phaseOffset) % 1 + 1) % 1;
-          const barW = 24;
+          const [start, end] = hazard.activeWindow;
+          const nextEdge = hazard.isActive ? end : start;
+          const deltaU = nextEdge >= u ? nextEdge - u : 1 - u + nextEdge;
+          const secLeft = (deltaU * hazard.period).toFixed(1);
+          const barW = 28;
           const barX = hazard.x + hazard.width / 2 - barW / 2;
           const barY = hazard.y - 8;
-          ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
+          ctx.fillStyle = "rgba(15, 23, 42, 0.88)";
           ctx.fillRect(barX, barY, barW, 4);
           ctx.fillStyle = hazard.isActive ? "#f43f5e" : (hazard.isArming ? "#fbbf24" : "#38bdf8");
           ctx.fillRect(barX, barY, barW * u, 4);
+
+          ctx.font = "700 8px Consolas, monospace";
+          ctx.textAlign = "center";
+          ctx.fillStyle = hazard.isActive ? "#fda4af" : (hazard.isArming ? "#fde68a" : "#7dd3fc");
+          ctx.fillText(`${secLeft}s`, hazard.x + hazard.width / 2, barY - 3);
         }
+      }
+      ctx.restore();
+    }
+
+    drawMovingObstacles(ctx, movingObstacles = [], elapsed = 0) {
+      if (!movingObstacles || movingObstacles.length === 0) return;
+      ctx.save();
+      for (const mob of movingObstacles) {
+        const future = mob.sampleAtTime(elapsed + 0.75);
+        ctx.strokeStyle = "rgba(251, 191, 36, 0.45)";
+        ctx.fillStyle = "rgba(251, 191, 36, 0.08)";
+        ctx.lineWidth = 1.2;
+        ctx.setLineDash([4, 3]);
+        ctx.fillRect(future.x, future.y, mob.width, mob.height);
+        ctx.strokeRect(future.x, future.y, mob.width, mob.height);
+        ctx.setLineDash([]);
       }
       ctx.restore();
     }
@@ -2725,22 +2767,23 @@
         ? [...this.obstacles, ...this.movingObstacles]
         : this.obstacles;
 
+      const movingHitSet = new Set();
       if (this.movingObstacles.length > 0) {
-        const pushHits = new Set();
-        resolveStaticCollisions(this.player, this.movingObstacles, this.bounds, pushHits);
-        if (pushHits.size > 0) {
+        for (let pass = 0; pass < 2; pass++) {
+          resolveStaticCollisions(this.player, this.movingObstacles, this.bounds, movingHitSet);
           resolveStaticCollisions(this.player, this.obstacles, this.bounds);
-          for (const mob of pushHits) {
-            mob.triggerContact();
-          }
+        }
+        for (const mob of movingHitSet) {
+          mob.triggerContact();
         }
       }
 
       this.handlePlayerInput();
       this.player.update(dt, this.bounds, allObstacles);
 
+      const touchedAnyObstacle = this.player.touchingObstacle || movingHitSet.size > 0;
       this.state.atBoundary = this.player.touchingBoundary;
-      this.state.obstacleContact = this.player.touchingObstacle;
+      this.state.obstacleContact = touchedAnyObstacle;
       this.state.onWalkablePath = this.isPlayerOnWalkablePath();
 
       if (this.player.collidedObstacles.length > 0) {
@@ -2748,6 +2791,9 @@
           obs.triggerContact();
         }
         this.state.lastCollidedLabel = this.player.collidedObstacles[0].label || "OBSTACLE";
+      } else if (movingHitSet.size > 0) {
+        const firstMob = Array.from(movingHitSet)[0];
+        this.state.lastCollidedLabel = firstMob.label || "MOVING BLOCK";
       } else {
         this.state.lastCollidedLabel = "";
       }
@@ -3495,6 +3541,7 @@
           highlightUnitId: this.state.mode === "OBSERVE" ? this.state.targetUnitId : null
         });
         this.predictor.drawHazards(ctx, this.hazards, this.securityCycle.elapsed);
+        this.predictor.drawMovingObstacles(ctx, this.movingObstacles, this.securityCycle.elapsed);
       }
 
       if (this.securityCycle) {
