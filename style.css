@@ -119,6 +119,10 @@ body {
   color: var(--accent-crimson);
 }
 
+.status-complete {
+  color: var(--accent-emerald);
+}
+
 .canvas-stage {
   flex: 1;
   width: 100%;
