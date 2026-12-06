@@ -82,6 +82,61 @@
     );
   }
 
+  /**
+   * Compute overlap extents and Minimum Translation Vector (MTV) between two AABBs.
+   */
+  function getCollisionOverlap(a, b) {
+    if (!checkSpriteCollision(a, b)) {
+      return null;
+    }
+    const centerAx = a.x + a.width / 2;
+    const centerAy = a.y + a.height / 2;
+    const centerBx = b.x + b.width / 2;
+    const centerBy = b.y + b.height / 2;
+
+    const dx = centerAx - centerBx;
+    const dy = centerAy - centerBy;
+    const overlapX = (a.width + b.width) / 2 - Math.abs(dx);
+    const overlapY = (a.height + b.height) / 2 - Math.abs(dy);
+
+    if (overlapX <= 0 || overlapY <= 0) {
+      return null;
+    }
+
+    return {
+      overlapX,
+      overlapY,
+      pushX: dx >= 0 ? overlapX : -overlapX,
+      pushY: dy >= 0 ? overlapY : -overlapY
+    };
+  }
+
+  /**
+   * Push a sprite out of any overlapping solid static obstacles using MTV separation.
+   */
+  function resolveStaticCollisions(entity, obstacles = [], bounds = GAME_CONFIG.bounds, hitSet = null) {
+    let resolvedAny = false;
+
+    for (const obs of obstacles) {
+      if (!obs.solid) continue;
+      const overlap = getCollisionOverlap(entity, obs);
+      if (!overlap) continue;
+
+      resolvedAny = true;
+      if (hitSet) hitSet.add(obs);
+
+      if (overlap.overlapX < overlap.overlapY) {
+        entity.x += overlap.pushX;
+      } else {
+        entity.y += overlap.pushY;
+      }
+    }
+
+    entity.x = clamp(entity.x, bounds.left, bounds.right - entity.width);
+    entity.y = clamp(entity.y, bounds.top, bounds.bottom - entity.height);
+    return resolvedAny;
+  }
+
   function clamp(value, min, max) {
     return Math.max(min, Math.min(max, value));
   }
@@ -115,6 +170,7 @@
       this.active = true;
       this.touchingBoundary = false;
       this.touchingObstacle = false;
+      this.collidedObstacles = [];
     }
 
     getBounds() {
@@ -145,42 +201,64 @@
     }
 
     /**
-     * Move with axis-separated AABB collision resolution against obstacles and stage bounds.
+     * Move with sub-stepped, axis-separated AABB collision resolution against
+     * static obstacles and stage boundaries to prevent tunneling or pass-through.
      */
     moveWithObstacles(dt, obstacles = [], bounds = GAME_CONFIG.bounds) {
-      let hitObstacle = false;
+      const totalDx = this.vx * dt;
+      const totalDy = this.vy * dt;
+      const maxStepSize = 8;
+      const steps = Math.max(
+        1,
+        Math.ceil(Math.max(Math.abs(totalDx), Math.abs(totalDy)) / maxStepSize)
+      );
+      const stepDx = totalDx / steps;
+      const stepDy = totalDy / steps;
 
-      // Resolve X axis
-      this.x += this.vx * dt;
-      const clampedX = clamp(this.x, bounds.left, bounds.right - this.width);
-      const hitBoundX = clampedX !== this.x;
-      this.x = clampedX;
-      for (const obs of obstacles) {
-        if (!obs.solid || !checkSpriteCollision(this, obs)) continue;
-        hitObstacle = true;
-        if (this.vx > 0) {
-          this.x = obs.x - this.width;
-        } else if (this.vx < 0) {
-          this.x = obs.x + obs.width;
+      const hitObstacles = new Set();
+      let hitBoundX = false;
+      let hitBoundY = false;
+
+      for (let i = 0; i < steps; i++) {
+        // Resolve X axis
+        this.x += stepDx;
+        const clampedX = clamp(this.x, bounds.left, bounds.right - this.width);
+        if (clampedX !== this.x) {
+          hitBoundX = true;
+          this.x = clampedX;
+        }
+        for (const obs of obstacles) {
+          if (!obs.solid || !checkSpriteCollision(this, obs)) continue;
+          hitObstacles.add(obs);
+          if (stepDx > 0) {
+            this.x = obs.x - this.width;
+          } else if (stepDx < 0) {
+            this.x = obs.x + obs.width;
+          }
+        }
+
+        // Resolve Y axis
+        this.y += stepDy;
+        const clampedY = clamp(this.y, bounds.top, bounds.bottom - this.height);
+        if (clampedY !== this.y) {
+          hitBoundY = true;
+          this.y = clampedY;
+        }
+        for (const obs of obstacles) {
+          if (!obs.solid || !checkSpriteCollision(this, obs)) continue;
+          hitObstacles.add(obs);
+          if (stepDy > 0) {
+            this.y = obs.y - this.height;
+          } else if (stepDy < 0) {
+            this.y = obs.y + obs.height;
+          }
         }
       }
 
-      // Resolve Y axis
-      this.y += this.vy * dt;
-      const clampedY = clamp(this.y, bounds.top, bounds.bottom - this.height);
-      const hitBoundY = clampedY !== this.y;
-      this.y = clampedY;
-      for (const obs of obstacles) {
-        if (!obs.solid || !checkSpriteCollision(this, obs)) continue;
-        hitObstacle = true;
-        if (this.vy > 0) {
-          this.y = obs.y - this.height;
-        } else if (this.vy < 0) {
-          this.y = obs.y + obs.height;
-        }
-      }
-
-      this.touchingObstacle = hitObstacle;
+      // Final static MTV safety pass + boundary clamp
+      const mtvResolved = resolveStaticCollisions(this, obstacles, bounds, hitObstacles);
+      this.collidedObstacles = Array.from(hitObstacles);
+      this.touchingObstacle = this.collidedObstacles.length > 0 || mtvResolved;
       this.touchingBoundary = hitBoundX || hitBoundY;
     }
 
@@ -225,6 +303,17 @@
       });
       this.kind = kind;
       this.solid = true;
+      this.contactFlash = 0;
+    }
+
+    triggerContact() {
+      this.contactFlash = 0.22;
+    }
+
+    update(dt) {
+      if (this.contactFlash > 0) {
+        this.contactFlash = Math.max(0, this.contactFlash - dt);
+      }
     }
 
     draw(ctx) {
@@ -239,9 +328,12 @@
       ctx.fillStyle = this.color;
       ctx.fillRect(this.x, this.y, this.width, this.height);
 
-      // Top highlight & border
-      ctx.strokeStyle = this.kind === "server" ? "#38bdf8" : "#475569";
-      ctx.lineWidth = 1.5;
+      // Top highlight & border (flashes amber on player collision)
+      const isFlashing = this.contactFlash > 0;
+      ctx.strokeStyle = isFlashing
+        ? `rgba(251, 191, 36, ${Math.min(1, 0.45 + this.contactFlash * 2.5)})`
+        : (this.kind === "server" ? "#38bdf8" : "#475569");
+      ctx.lineWidth = isFlashing ? 2.2 : 1.5;
       ctx.strokeRect(this.x, this.y, this.width, this.height);
 
       // Detail accents based on obstacle type
@@ -425,6 +517,7 @@
         collisionActive: false,
         atBoundary: false,
         obstacleContact: false,
+        lastCollidedLabel: "",
         onWalkablePath: true
       };
 
@@ -474,6 +567,10 @@
       this.state.collisionActive = false;
       this.state.atBoundary = false;
       this.state.obstacleContact = false;
+      this.state.lastCollidedLabel = "";
+      for (const obs of this.obstacles) {
+        obs.contactFlash = 0;
+      }
     }
 
     restartShift() {
@@ -667,12 +764,25 @@
       }
 
       this.state.shiftTime += dt;
+      for (const obs of this.obstacles) {
+        obs.update(dt);
+      }
+
       this.handlePlayerInput();
       this.player.update(dt, this.bounds, this.obstacles);
 
       this.state.atBoundary = this.player.touchingBoundary;
       this.state.obstacleContact = this.player.touchingObstacle;
       this.state.onWalkablePath = this.isPlayerOnWalkablePath();
+
+      if (this.player.collidedObstacles.length > 0) {
+        for (const obs of this.player.collidedObstacles) {
+          obs.triggerContact();
+        }
+        this.state.lastCollidedLabel = this.player.collidedObstacles[0].label || "OBSTACLE";
+      } else {
+        this.state.lastCollidedLabel = "";
+      }
 
       const reachedExit = this.player.collidesWith(this.exitZone);
       if (reachedExit && !this.state.collisionActive) {
@@ -841,7 +951,8 @@
         ctx.fillText("EXIT REACHED", this.bounds.right - 12, this.bounds.top + 18);
       } else if (this.state.obstacleContact) {
         ctx.fillStyle = "#fbbf24";
-        ctx.fillText("OBSTACLE BLOCK", this.bounds.right - 12, this.bounds.top + 18);
+        const label = this.state.lastCollidedLabel || "OBSTACLE";
+        ctx.fillText(`COLLISION: ${label}`, this.bounds.right - 12, this.bounds.top + 18);
       } else if (this.state.atBoundary) {
         ctx.fillStyle = "#fbbf24";
         ctx.fillText("PERIMETER BOUNDARY", this.bounds.right - 12, this.bounds.top + 18);
@@ -923,6 +1034,8 @@
     Obstacle,
     Player,
     checkSpriteCollision,
+    getCollisionOverlap,
+    resolveStaticCollisions,
     SecurityShiftGame
   };
 
