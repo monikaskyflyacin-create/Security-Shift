@@ -1103,6 +1103,133 @@
     }
   }
 
+  class HUDController {
+    constructor() {
+      this.elements = {
+        level: document.getElementById("hud-level"),
+        cycle: document.getElementById("hud-cycle"),
+        cycleBar: document.getElementById("hud-cycle-bar"),
+        player: document.getElementById("hud-player"),
+        integrityBar: document.getElementById("hud-integrity-bar"),
+        objective: document.getElementById("hud-objective"),
+        objectiveBar: document.getElementById("hud-objective-bar"),
+        score: document.getElementById("hud-score"),
+        status: document.getElementById("hud-status"),
+        viewportInfo: document.getElementById("viewport-info")
+      };
+    }
+
+    getPlayerSnapshot(state, player) {
+      const hp = state.integrity;
+      if (state.mode === "STANDBY") {
+        return { text: `READY · ${hp}%`, tone: "player-observe", meter: "meter-emerald" };
+      }
+      if (state.mode === "OBSERVE") {
+        return { text: `OBSERVING · ${hp}%`, tone: "player-observe", meter: "meter-cyan" };
+      }
+      if (state.mode === "ALERT" || hp <= 0) {
+        return { text: "LOCKDOWN · 0%", tone: "player-breach", meter: "meter-crimson" };
+      }
+      if (state.detected) {
+        return { text: `DETECTED · ${hp}%`, tone: "player-breach", meter: "meter-crimson" };
+      }
+      if (player && player.invulnerableTimer > 0) {
+        return { text: `SHIELD · ${hp}%`, tone: "player-caution", meter: "meter-amber" };
+      }
+      if (state.mode === "COMPLETE") {
+        return { text: `EXTRACTED · ${hp}%`, tone: "player-clear", meter: "meter-emerald" };
+      }
+      const moveLabel = player && player.isMoving ? "MOVING" : "STEALTH";
+      const meter = hp >= 75 ? "meter-emerald" : (hp >= 50 ? "meter-amber" : "meter-crimson");
+      const tone = hp >= 75 ? "player-clear" : (hp >= 50 ? "player-caution" : "player-breach");
+      return { text: `${moveLabel} · ${hp}%`, tone, meter };
+    }
+
+    getObjectiveSnapshot(state, player, startZone, exitZone) {
+      if (state.mode === "STANDBY") {
+        return { text: "0/2 · START SHIFT", pct: 0, meter: "meter-amber" };
+      }
+      if (!state.predictionLocked) {
+        return { text: "0/2 · PREDICT P-01", pct: 15, meter: "meter-cyan" };
+      }
+      if (!state.collisionActive) {
+        let ratio = 0;
+        if (player && startZone && exitZone) {
+          const span = Math.max(1, exitZone.x - startZone.x);
+          ratio = clamp((player.x - startZone.x) / span, 0, 1);
+        }
+        return {
+          text: "1/2 · REACH EXIT",
+          pct: Math.round(50 + ratio * 50),
+          meter: "meter-amber"
+        };
+      }
+      return { text: "2/2 · CLEARED", pct: 100, meter: "meter-emerald" };
+    }
+
+    sync(state, { player, startZone, exitZone } = {}) {
+      const el = this.elements;
+      if (el.level) {
+        el.level.textContent = `${state.level} / ${state.maxLevels}`;
+      }
+
+      if (el.cycle) {
+        const cycleStr = String(state.cycleNumber).padStart(2, "0");
+        el.cycle.textContent =
+          state.mode === "STANDBY"
+            ? `C${cycleStr} · STANDBY`
+            : `C${cycleStr} · ${state.cyclePhase}`;
+      }
+      if (el.cycleBar) {
+        el.cycleBar.style.width = `${Math.round(state.cycleProgress * 100)}%`;
+        el.cycleBar.className = `hud-meter-fill ${
+          state.cyclePhase === "ALPHA" ? "meter-cyan" : "meter-amber"
+        }`;
+      }
+
+      const playerSnap = this.getPlayerSnapshot(state, player);
+      if (el.player) {
+        el.player.textContent = playerSnap.text;
+        el.player.className = `hud-value ${playerSnap.tone}`;
+      }
+      if (el.integrityBar) {
+        el.integrityBar.style.width = `${state.integrity}%`;
+        el.integrityBar.className = `hud-meter-fill ${playerSnap.meter}`;
+      }
+
+      const objSnap = this.getObjectiveSnapshot(state, player, startZone, exitZone);
+      if (el.objective) {
+        el.objective.textContent = objSnap.text;
+      }
+      if (el.objectiveBar) {
+        el.objectiveBar.style.width = `${objSnap.pct}%`;
+        el.objectiveBar.className = `hud-meter-fill ${objSnap.meter}`;
+      }
+
+      if (el.score) {
+        el.score.textContent = String(state.score).padStart(4, "0");
+      }
+
+      if (el.status) {
+        el.status.textContent = state.mode;
+        el.status.className = "hud-value";
+        if (state.mode === "ACTIVE") {
+          el.status.classList.add("status-active");
+        } else if (state.mode === "OBSERVE") {
+          el.status.classList.add("status-observe");
+        } else if (state.mode === "PAUSED") {
+          el.status.classList.add("status-paused");
+        } else if (state.mode === "COMPLETE") {
+          el.status.classList.add("status-complete");
+        } else if (state.mode === "ALERT") {
+          el.status.classList.add("status-alert");
+        } else {
+          el.status.classList.add("status-standby");
+        }
+      }
+    }
+  }
+
   class SecurityShiftGame {
     constructor(canvas) {
       this.canvas = canvas;
@@ -1115,15 +1242,8 @@
       this.displayScale = 1;
       this.dpr = 1;
 
-      this.hudElements = {
-        level: document.getElementById("hud-level"),
-        cycle: document.getElementById("hud-cycle"),
-        score: document.getElementById("hud-score"),
-        integrity: document.getElementById("hud-integrity"),
-        alert: document.getElementById("hud-alert"),
-        status: document.getElementById("hud-status"),
-        viewportInfo: document.getElementById("viewport-info")
-      };
+      this.hud = new HUDController();
+      this.hudElements = this.hud.elements;
 
       this.activeCodes = new Set();
       this.lastTimestamp = 0;
@@ -1445,45 +1565,11 @@
     }
 
     syncHUD() {
-      const { level, cycle, score, integrity, alert, status } = this.hudElements;
-      level.textContent = `${this.state.level} / ${this.state.maxLevels}`;
-      if (cycle) {
-        const cycleStr = String(this.state.cycleNumber).padStart(2, "0");
-        const pct = Math.round(this.state.cycleProgress * 100);
-        cycle.textContent = `${cycleStr} · ${String(pct).padStart(2, "0")}%`;
-      }
-      score.textContent = String(this.state.score).padStart(4, "0");
-      integrity.textContent = `${this.state.integrity}%`;
-
-      if (alert) {
-        alert.textContent = this.state.alertLevel;
-        alert.className = "hud-value";
-        if (this.state.alertLevel === "LOCKDOWN") {
-          alert.classList.add("alert-lockdown");
-        } else if (this.state.alertLevel === "BREACH") {
-          alert.classList.add("alert-breach");
-        } else if (this.state.alertLevel === "CAUTION") {
-          alert.classList.add("alert-caution");
-        } else {
-          alert.classList.add("alert-clear");
-        }
-      }
-
-      status.textContent = this.state.mode;
-      status.className = "hud-value";
-      if (this.state.mode === "ACTIVE") {
-        status.classList.add("status-active");
-      } else if (this.state.mode === "OBSERVE") {
-        status.classList.add("status-observe");
-      } else if (this.state.mode === "PAUSED") {
-        status.classList.add("status-paused");
-      } else if (this.state.mode === "COMPLETE") {
-        status.classList.add("status-complete");
-      } else if (this.state.mode === "ALERT") {
-        status.classList.add("status-alert");
-      } else {
-        status.classList.add("status-standby");
-      }
+      this.hud.sync(this.state, {
+        player: this.player,
+        startZone: this.startZone,
+        exitZone: this.exitZone
+      });
     }
 
     handlePlayerInput() {
@@ -1961,6 +2047,7 @@
     SecurityCycleSystem,
     SecurityPredictor,
     SecurityDetectionZone,
+    HUDController,
     checkSpriteCollision,
     getCollisionOverlap,
     resolveStaticCollisions,
