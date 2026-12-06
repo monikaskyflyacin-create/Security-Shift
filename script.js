@@ -62,6 +62,63 @@
         { x: 452, y: 96, width: 72, height: 28, kind: "console", label: "CONSOLE" },
         { x: 464, y: 254, width: 48, height: 32, kind: "pillar", label: "PILLAR" },
         { x: 452, y: 416, width: 72, height: 28, kind: "console", label: "CONSOLE" }
+      ],
+      cycleDuration: 6.0,
+      patrols: [
+        {
+          id: "P-01",
+          label: "PATROL DRONE A",
+          pattern: "pingpong",
+          period: 3.0,
+          phaseOffset: 0,
+          width: 26,
+          height: 26,
+          waypoints: [
+            { x: 260, y: 62 },
+            { x: 260, y: 132 }
+          ]
+        },
+        {
+          id: "P-02",
+          label: "PATROL DRONE B",
+          pattern: "pingpong",
+          period: 3.0,
+          phaseOffset: 0.5,
+          width: 26,
+          height: 26,
+          waypoints: [
+            { x: 680, y: 62 },
+            { x: 680, y: 132 }
+          ]
+        },
+        {
+          id: "P-03",
+          label: "CORE ORBITER",
+          pattern: "loop",
+          period: 6.0,
+          phaseOffset: 0,
+          width: 26,
+          height: 26,
+          waypoints: [
+            { x: 426, y: 222 },
+            { x: 524, y: 222 },
+            { x: 524, y: 292 },
+            { x: 426, y: 292 }
+          ]
+        },
+        {
+          id: "P-04",
+          label: "SOUTH SWEEPER",
+          pattern: "pingpong",
+          period: 6.0,
+          phaseOffset: 0.25,
+          width: 26,
+          height: 26,
+          waypoints: [
+            { x: 210, y: 382 },
+            { x: 740, y: 382 }
+          ]
+        }
       ]
     }
   };
@@ -370,6 +427,7 @@
       this.facingAngle = 0;
       this.walkCycle = 0;
       this.isMoving = false;
+      this.invulnerableTimer = 0;
     }
 
     reset(x, y) {
@@ -380,6 +438,7 @@
       this.facingAngle = 0;
       this.walkCycle = 0;
       this.isMoving = false;
+      this.invulnerableTimer = 0;
       this.touchingBoundary = false;
       this.touchingObstacle = false;
     }
@@ -403,6 +462,10 @@
     }
 
     update(dt, bounds = GAME_CONFIG.bounds, obstacles = []) {
+      if (this.invulnerableTimer > 0) {
+        this.invulnerableTimer = Math.max(0, this.invulnerableTimer - dt);
+      }
+
       if (this.isMoving) {
         this.walkCycle += dt * 12;
       } else {
@@ -421,6 +484,9 @@
 
     draw(ctx) {
       if (!this.active) return;
+      if (this.invulnerableTimer > 0 && Math.floor(this.invulnerableTimer * 14) % 2 === 0) {
+        return;
+      }
 
       const cx = this.x + this.width / 2;
       const cy = this.y + this.height / 2;
@@ -483,6 +549,230 @@
     }
   }
 
+  class SecurityPatrol extends Sprite {
+    constructor({
+      id = "P-00",
+      label = "PATROL",
+      pattern = "pingpong",
+      waypoints = [],
+      period = 4.0,
+      phaseOffset = 0,
+      width = 26,
+      height = 26
+    } = {}) {
+      const origin = waypoints[0] || { x: 0, y: 0 };
+      super({
+        x: origin.x,
+        y: origin.y,
+        width,
+        height,
+        color: "#f87171",
+        label
+      });
+      this.id = id;
+      this.pattern = pattern;
+      this.waypoints = waypoints.map((pt) => ({ ...pt }));
+      this.period = Math.max(0.5, period);
+      this.phaseOffset = phaseOffset;
+      this.facingAngle = 0;
+      this.pulsePhase = 0;
+
+      this.segments = [];
+      this.totalLength = 0;
+      this.buildPathSegments();
+      this.evaluateAtTime(0);
+    }
+
+    buildPathSegments() {
+      this.segments = [];
+      this.totalLength = 0;
+      if (this.waypoints.length < 2) return;
+
+      const count = this.pattern === "loop" ? this.waypoints.length : this.waypoints.length - 1;
+      for (let i = 0; i < count; i++) {
+        const start = this.waypoints[i];
+        const end = this.waypoints[(i + 1) % this.waypoints.length];
+        const dx = end.x - start.x;
+        const dy = end.y - start.y;
+        const length = Math.hypot(dx, dy);
+        if (length <= 0) continue;
+        this.segments.push({
+          start,
+          end,
+          dx,
+          dy,
+          length,
+          angle: Math.atan2(dy, dx)
+        });
+        this.totalLength += length;
+      }
+    }
+
+    applyEndpointDwell(t, dwell = 0.06) {
+      if (t <= dwell) return 0;
+      if (t >= 1 - dwell) return 1;
+      return (t - dwell) / (1 - dwell * 2);
+    }
+
+    evaluateAtTime(cycleTime) {
+      if (this.segments.length === 0 || this.totalLength <= 0) return;
+
+      const rawCycle = cycleTime / this.period + this.phaseOffset;
+      const u = ((rawCycle % 1) + 1) % 1;
+      this.pulsePhase = u;
+
+      let progress = u;
+      let reversed = false;
+
+      if (this.pattern === "pingpong") {
+        reversed = u >= 0.5;
+        const linear = reversed ? (1 - u) * 2 : u * 2;
+        progress = this.applyEndpointDwell(linear, 0.06);
+      }
+
+      const targetDist = progress * this.totalLength;
+      let accumulated = 0;
+
+      for (const seg of this.segments) {
+        if (accumulated + seg.length >= targetDist || seg === this.segments[this.segments.length - 1]) {
+          const localT = clamp((targetDist - accumulated) / seg.length, 0, 1);
+          this.x = seg.start.x + seg.dx * localT;
+          this.y = seg.start.y + seg.dy * localT;
+          this.facingAngle = reversed ? seg.angle + Math.PI : seg.angle;
+          break;
+        }
+        accumulated += seg.length;
+      }
+    }
+
+    drawTrack(ctx) {
+      if (this.waypoints.length < 2) return;
+      ctx.save();
+      const halfW = this.width / 2;
+      const halfH = this.height / 2;
+
+      ctx.strokeStyle = "rgba(248, 113, 113, 0.24)";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([5, 5]);
+      ctx.beginPath();
+      ctx.moveTo(this.waypoints[0].x + halfW, this.waypoints[0].y + halfH);
+      for (let i = 1; i < this.waypoints.length; i++) {
+        ctx.lineTo(this.waypoints[i].x + halfW, this.waypoints[i].y + halfH);
+      }
+      if (this.pattern === "loop") {
+        ctx.closePath();
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Waypoint markers
+      ctx.fillStyle = "rgba(248, 113, 113, 0.45)";
+      for (const pt of this.waypoints) {
+        ctx.beginPath();
+        ctx.arc(pt.x + halfW, pt.y + halfH, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    draw(ctx) {
+      if (!this.active) return;
+
+      const cx = this.x + this.width / 2;
+      const cy = this.y + this.height / 2;
+      const beaconAlpha = 0.45 + 0.55 * Math.abs(Math.sin(this.pulsePhase * Math.PI * 4));
+
+      ctx.save();
+      ctx.translate(cx, cy);
+
+      // Threat aura ring
+      ctx.strokeStyle = `rgba(248, 113, 113, ${0.22 + beaconAlpha * 0.25})`;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, this.width * 0.72, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.rotate(this.facingAngle);
+
+      // Directional scanner cone
+      const coneGrad = ctx.createRadialGradient(6, 0, 2, 8, 0, 34);
+      coneGrad.addColorStop(0, "rgba(248, 113, 113, 0.34)");
+      coneGrad.addColorStop(1, "rgba(248, 113, 113, 0)");
+      ctx.fillStyle = coneGrad;
+      ctx.beginPath();
+      ctx.moveTo(4, 0);
+      ctx.arc(4, 0, 34, -0.45, 0.45);
+      ctx.closePath();
+      ctx.fill();
+
+      // Drone chassis
+      ctx.fillStyle = "#450a0a";
+      ctx.strokeStyle = "#f87171";
+      ctx.lineWidth = 2;
+      drawRoundedRect(ctx, -11, -11, 22, 22, 5);
+      ctx.fill();
+      ctx.stroke();
+
+      // Center alert core
+      ctx.fillStyle = `rgba(248, 113, 113, ${beaconAlpha})`;
+      ctx.beginPath();
+      ctx.arc(0, 0, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Front sensor lens
+      ctx.fillStyle = "#fca5a5";
+      ctx.fillRect(7, -4, 4, 8);
+
+      ctx.restore();
+    }
+  }
+
+  class SecurityCycleSystem {
+    constructor({ cycleDuration = 6.0, patrols = [] } = {}) {
+      this.cycleDuration = Math.max(1, cycleDuration);
+      this.elapsed = 0;
+      this.units = patrols.map((cfg) => new SecurityPatrol(cfg));
+    }
+
+    reset() {
+      this.elapsed = 0;
+      for (const unit of this.units) {
+        unit.evaluateAtTime(0);
+      }
+    }
+
+    update(dt) {
+      this.elapsed += dt;
+      for (const unit of this.units) {
+        unit.evaluateAtTime(this.elapsed);
+      }
+    }
+
+    getCycleNumber() {
+      return Math.floor(this.elapsed / this.cycleDuration) + 1;
+    }
+
+    getCycleProgress() {
+      return (this.elapsed % this.cycleDuration) / this.cycleDuration;
+    }
+
+    getCyclePhase() {
+      return this.getCycleProgress() < 0.5 ? "ALPHA" : "BETA";
+    }
+
+    drawTracks(ctx) {
+      for (const unit of this.units) {
+        unit.drawTrack(ctx);
+      }
+    }
+
+    drawUnits(ctx) {
+      for (const unit of this.units) {
+        unit.draw(ctx);
+      }
+    }
+  }
+
   class SecurityShiftGame {
     constructor(canvas) {
       this.canvas = canvas;
@@ -497,6 +787,7 @@
 
       this.hudElements = {
         level: document.getElementById("hud-level"),
+        cycle: document.getElementById("hud-cycle"),
         score: document.getElementById("hud-score"),
         integrity: document.getElementById("hud-integrity"),
         status: document.getElementById("hud-status"),
@@ -508,12 +799,16 @@
       this.scanOffset = this.bounds.top;
 
       this.state = {
-        mode: "STANDBY", // STANDBY | ACTIVE | PAUSED | COMPLETE
+        mode: "STANDBY", // STANDBY | ACTIVE | PAUSED | COMPLETE | ALERT
         level: 1,
         maxLevels: GAME_CONFIG.maxLevels,
         score: 0,
         integrity: 100,
         shiftTime: 0,
+        cycleNumber: 1,
+        cycleProgress: 0,
+        cyclePhase: "ALPHA",
+        alertFlash: 0,
         collisionActive: false,
         atBoundary: false,
         obstacleContact: false,
@@ -534,6 +829,7 @@
       this.exitZone = null;
       this.walkablePaths = [];
       this.obstacles = [];
+      this.securityCycle = null;
 
       this.loadLevel(this.state.level);
       this.configureCanvas();
@@ -557,6 +853,10 @@
       });
 
       this.obstacles = layout.obstacles.map((obs) => new Obstacle(obs));
+      this.securityCycle = new SecurityCycleSystem({
+        cycleDuration: layout.cycleDuration || 6.0,
+        patrols: layout.patrols || []
+      });
       this.resetPlayerToStart();
     }
 
@@ -575,6 +875,17 @@
 
     restartShift() {
       this.state.shiftTime = 0;
+      this.state.integrity = 100;
+      this.state.alertFlash = 0;
+      if (this.state.mode === "ALERT") {
+        this.state.score = 0;
+      }
+      if (this.securityCycle) {
+        this.securityCycle.reset();
+        this.state.cycleNumber = this.securityCycle.getCycleNumber();
+        this.state.cycleProgress = this.securityCycle.getCycleProgress();
+        this.state.cyclePhase = this.securityCycle.getCyclePhase();
+      }
       this.resetPlayerToStart();
       this.state.mode = "ACTIVE";
       this.syncHUD();
@@ -676,7 +987,7 @@
         if (key === " " || key === "enter") {
           if (this.state.mode === "STANDBY") {
             this.startShift();
-          } else if (this.state.mode === "COMPLETE") {
+          } else if (this.state.mode === "COMPLETE" || this.state.mode === "ALERT") {
             this.restartShift();
           }
         } else if (key === "p") {
@@ -693,7 +1004,7 @@
       this.canvas.addEventListener("click", () => {
         if (this.state.mode === "STANDBY") {
           this.startShift();
-        } else if (this.state.mode === "COMPLETE") {
+        } else if (this.state.mode === "COMPLETE" || this.state.mode === "ALERT") {
           this.restartShift();
         }
       });
@@ -714,8 +1025,13 @@
     }
 
     syncHUD() {
-      const { level, score, integrity, status } = this.hudElements;
+      const { level, cycle, score, integrity, status } = this.hudElements;
       level.textContent = `${this.state.level} / ${this.state.maxLevels}`;
+      if (cycle) {
+        const cycleStr = String(this.state.cycleNumber).padStart(2, "0");
+        const pct = Math.round(this.state.cycleProgress * 100);
+        cycle.textContent = `${cycleStr} · ${String(pct).padStart(2, "0")}%`;
+      }
       score.textContent = String(this.state.score).padStart(4, "0");
       integrity.textContent = `${this.state.integrity}%`;
 
@@ -727,6 +1043,8 @@
         status.classList.add("status-paused");
       } else if (this.state.mode === "COMPLETE") {
         status.classList.add("status-complete");
+      } else if (this.state.mode === "ALERT") {
+        status.classList.add("status-alert");
       } else {
         status.classList.add("status-standby");
       }
@@ -764,8 +1082,19 @@
       }
 
       this.state.shiftTime += dt;
+      if (this.state.alertFlash > 0) {
+        this.state.alertFlash = Math.max(0, this.state.alertFlash - dt);
+      }
+
       for (const obs of this.obstacles) {
         obs.update(dt);
+      }
+
+      if (this.securityCycle) {
+        this.securityCycle.update(dt);
+        this.state.cycleNumber = this.securityCycle.getCycleNumber();
+        this.state.cycleProgress = this.securityCycle.getCycleProgress();
+        this.state.cyclePhase = this.securityCycle.getCyclePhase();
       }
 
       this.handlePlayerInput();
@@ -784,13 +1113,29 @@
         this.state.lastCollidedLabel = "";
       }
 
+      // Check sprite collision against active security cycle patrol units
+      if (this.securityCycle && this.player.invulnerableTimer <= 0) {
+        for (const unit of this.securityCycle.units) {
+          if (this.player.collidesWith(unit)) {
+            this.state.integrity = Math.max(0, this.state.integrity - 25);
+            this.state.alertFlash = 0.45;
+            this.player.invulnerableTimer = 1.2;
+            if (this.state.integrity <= 0) {
+              this.state.mode = "ALERT";
+            }
+            break;
+          }
+        }
+      }
+
       const reachedExit = this.player.collidesWith(this.exitZone);
-      if (reachedExit && !this.state.collisionActive) {
+      if (reachedExit && !this.state.collisionActive && this.state.mode === "ACTIVE") {
         this.state.collisionActive = true;
         this.state.score += 100;
         this.state.mode = "COMPLETE";
-        this.syncHUD();
       }
+
+      this.syncHUD();
     }
 
     drawBackground(ctx) {
@@ -940,13 +1285,26 @@
       ctx.font = "600 12px Consolas, monospace";
       ctx.textAlign = "left";
       ctx.fillText(
-        `${this.currentLayoutName} // TIME: ${this.state.shiftTime.toFixed(1)}s`,
+        `${this.currentLayoutName} // CYCLE ${String(this.state.cycleNumber).padStart(2, "0")} [${this.state.cyclePhase}]`,
         this.bounds.left + 12,
         this.bounds.top + 18
       );
 
+      // Cycle progress bar inside top bar
+      const barWidth = 96;
+      const barHeight = 5;
+      const barX = this.width / 2 - barWidth / 2;
+      const barY = this.bounds.top + 11;
+      ctx.fillStyle = "rgba(30, 45, 74, 0.9)";
+      ctx.fillRect(barX, barY, barWidth, barHeight);
+      ctx.fillStyle = this.state.cyclePhase === "ALPHA" ? "#38bdf8" : "#fbbf24";
+      ctx.fillRect(barX, barY, barWidth * this.state.cycleProgress, barHeight);
+
       ctx.textAlign = "right";
-      if (this.state.collisionActive) {
+      if (this.state.alertFlash > 0) {
+        ctx.fillStyle = "#f87171";
+        ctx.fillText("SECURITY BREACH DETECTED", this.bounds.right - 12, this.bounds.top + 18);
+      } else if (this.state.collisionActive) {
         ctx.fillStyle = "#34d399";
         ctx.fillText("EXIT REACHED", this.bounds.right - 12, this.bounds.top + 18);
       } else if (this.state.obstacleContact) {
@@ -993,12 +1351,29 @@
       this.drawZone(ctx, this.startZone, "#38bdf8", "START BAY");
       this.drawZone(ctx, this.exitZone, "#34d399", "EXIT BAY");
 
+      if (this.securityCycle) {
+        this.securityCycle.drawTracks(ctx);
+      }
+
       for (const obstacle of this.obstacles) {
         obstacle.draw(ctx);
       }
 
       this.drawBoundaries(ctx);
+
+      if (this.securityCycle) {
+        this.securityCycle.drawUnits(ctx);
+      }
+
       this.player.draw(ctx);
+
+      if (this.state.alertFlash > 0) {
+        ctx.save();
+        ctx.fillStyle = `rgba(248, 113, 113, ${this.state.alertFlash * 0.35})`;
+        ctx.fillRect(this.bounds.left, this.bounds.top, this.bounds.width, this.bounds.height);
+        ctx.restore();
+      }
+
       this.drawCanvasHUD(ctx);
 
       if (this.state.mode === "STANDBY") {
@@ -1007,6 +1382,8 @@
         this.drawOverlay(ctx, "SHIFT PAUSED", "PRESS P TO RESUME");
       } else if (this.state.mode === "COMPLETE") {
         this.drawOverlay(ctx, "SECTOR CLEARED", "EXIT REACHED // PRESS SPACE OR R TO REPLAY");
+      } else if (this.state.mode === "ALERT") {
+        this.drawOverlay(ctx, "SHIFT COMPROMISED", "INTEGRITY LOST // PRESS SPACE OR R TO RETRY");
       }
     }
 
@@ -1033,6 +1410,8 @@
     Sprite,
     Obstacle,
     Player,
+    SecurityPatrol,
+    SecurityCycleSystem,
     checkSpriteCollision,
     getCollisionOverlap,
     resolveStaticCollisions,
