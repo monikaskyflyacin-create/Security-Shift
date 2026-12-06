@@ -2430,6 +2430,26 @@
         status: document.getElementById("hud-status"),
         viewportInfo: document.getElementById("viewport-info")
       };
+      this.cache = {};
+    }
+
+    setText(key, el, value) {
+      if (!el || this.cache[key] === value) return;
+      this.cache[key] = value;
+      el.textContent = value;
+    }
+
+    setClass(key, el, value) {
+      if (!el || this.cache[key] === value) return;
+      this.cache[key] = value;
+      el.className = value;
+    }
+
+    setWidth(key, el, pct) {
+      const value = `${pct}%`;
+      if (!el || this.cache[key] === value) return;
+      this.cache[key] = value;
+      el.style.width = value;
     }
 
     getPlayerSnapshot(state, player) {
@@ -2502,70 +2522,51 @@
 
     sync(state, { player, startZone, exitZone } = {}) {
       const el = this.elements;
-      if (el.badge) {
-        el.badge.textContent = `SYS-${String(state.level).padStart(2, "0")}`;
-      }
-      if (el.level) {
-        el.level.textContent = `${state.level} / ${state.maxLevels}`;
-      }
+      this.setText("badge", el.badge, `SYS-${String(state.level).padStart(2, "0")}`);
+      this.setText("level", el.level, `${state.level} / ${state.maxLevels}`);
 
-      if (el.cycle) {
-        const cycleStr = String(state.cycleNumber).padStart(2, "0");
-        const subStr = state.secondaryCycleNumber
-          ? ` · S${String(state.secondaryCycleNumber).padStart(2, "0")}`
-          : "";
-        el.cycle.textContent =
-          state.mode === "STANDBY"
-            ? `C${cycleStr} · STANDBY`
-            : `C${cycleStr} · ${state.cyclePhase}${subStr}`;
-      }
-      if (el.cycleBar) {
-        el.cycleBar.style.width = `${Math.round(state.cycleProgress * 100)}%`;
-        el.cycleBar.className = `hud-meter-fill ${
-          state.cyclePhase === "ALPHA" ? "meter-cyan" : "meter-amber"
-        }`;
-      }
+      const cycleStr = String(state.cycleNumber).padStart(2, "0");
+      const subStr = state.secondaryCycleNumber
+        ? ` · S${String(state.secondaryCycleNumber).padStart(2, "0")}`
+        : "";
+      const cycleText =
+        state.mode === "STANDBY"
+          ? `C${cycleStr} · STANDBY`
+          : `C${cycleStr} · ${state.cyclePhase}${subStr}`;
+      this.setText("cycle", el.cycle, cycleText);
+      this.setWidth("cycleBarW", el.cycleBar, Math.round(state.cycleProgress * 100));
+      this.setClass(
+        "cycleBarC",
+        el.cycleBar,
+        `hud-meter-fill ${state.cyclePhase === "ALPHA" ? "meter-cyan" : "meter-amber"}`
+      );
 
       const playerSnap = this.getPlayerSnapshot(state, player);
-      if (el.player) {
-        el.player.textContent = playerSnap.text;
-        el.player.className = `hud-value ${playerSnap.tone}`;
-      }
-      if (el.integrityBar) {
-        el.integrityBar.style.width = `${state.integrity}%`;
-        el.integrityBar.className = `hud-meter-fill ${playerSnap.meter}`;
-      }
+      this.setText("player", el.player, playerSnap.text);
+      this.setClass("playerC", el.player, `hud-value ${playerSnap.tone}`);
+      this.setWidth("integrityW", el.integrityBar, state.integrity);
+      this.setClass("integrityC", el.integrityBar, `hud-meter-fill ${playerSnap.meter}`);
 
       const objSnap = this.getObjectiveSnapshot(state, player, startZone, exitZone);
-      if (el.objective) {
-        el.objective.textContent = objSnap.text;
-      }
-      if (el.objectiveBar) {
-        el.objectiveBar.style.width = `${objSnap.pct}%`;
-        el.objectiveBar.className = `hud-meter-fill ${objSnap.meter}`;
-      }
+      this.setText("objective", el.objective, objSnap.text);
+      this.setWidth("objectiveW", el.objectiveBar, objSnap.pct);
+      this.setClass("objectiveC", el.objectiveBar, `hud-meter-fill ${objSnap.meter}`);
 
-      if (el.score) {
-        el.score.textContent = String(state.score).padStart(4, "0");
-      }
+      this.setText("score", el.score, String(state.score).padStart(4, "0"));
 
-      if (el.status) {
-        el.status.textContent = state.mode;
-        el.status.className = "hud-value";
-        if (state.mode === "ACTIVE") {
-          el.status.classList.add("status-active");
-        } else if (state.mode === "OBSERVE") {
-          el.status.classList.add("status-observe");
-        } else if (state.mode === "PAUSED") {
-          el.status.classList.add("status-paused");
-        } else if (state.mode === "COMPLETE") {
-          el.status.classList.add("status-complete");
-        } else if (state.mode === "ALERT") {
-          el.status.classList.add("status-alert");
-        } else {
-          el.status.classList.add("status-standby");
-        }
-      }
+      const statusClassMap = {
+        ACTIVE: "status-active",
+        OBSERVE: "status-observe",
+        PAUSED: "status-paused",
+        COMPLETE: "status-complete",
+        ALERT: "status-alert"
+      };
+      this.setText("status", el.status, state.mode);
+      this.setClass(
+        "statusC",
+        el.status,
+        `hud-value ${statusClassMap[state.mode] || "status-standby"}`
+      );
     }
   }
 
@@ -2664,6 +2665,11 @@
       this.hazards = [];
       this.securityCycle = null;
       this.predictor = new SecurityPredictor();
+      this.staticLayerCanvas = typeof document !== "undefined" && typeof document.createElement === "function"
+        ? document.createElement("canvas")
+        : null;
+      this.staticLayerDirty = true;
+      this.scannerGradient = null;
 
       this.loadLevel(this.state.level);
       this.configureCanvas();
@@ -2726,6 +2732,7 @@
       for (const mob of this.movingObstacles) {
         mob.updateForCycle(0, 0);
       }
+      this.staticLayerDirty = true;
       this.resetPlayerToStart();
     }
 
@@ -2903,11 +2910,31 @@
 
       this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
       this.ctx.imageSmoothingEnabled = true;
+      this.staticLayerDirty = true;
+      this.scannerGradient = null;
 
       if (this.hudElements.viewportInfo) {
         this.hudElements.viewportInfo.textContent =
           `${targetWidth}×${targetHeight} (${this.displayScale.toFixed(2)}x | DPR ${this.dpr.toFixed(1)})`;
       }
+    }
+
+    rebuildStaticLayer() {
+      if (!this.staticLayerCanvas) return;
+      const bw = Math.round(this.width * this.dpr);
+      const bh = Math.round(this.height * this.dpr);
+      if (this.staticLayerCanvas.width !== bw || this.staticLayerCanvas.height !== bh) {
+        this.staticLayerCanvas.width = bw;
+        this.staticLayerCanvas.height = bh;
+      }
+      const sctx = this.staticLayerCanvas.getContext("2d", { alpha: false });
+      if (!sctx) return;
+      sctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      sctx.clearRect(0, 0, this.width, this.height);
+      this.drawBackground(sctx);
+      this.drawWalkablePaths(sctx);
+      this.drawGrid(sctx);
+      this.staticLayerDirty = false;
     }
 
     /**
@@ -3715,11 +3742,14 @@
       ctx.rect(this.bounds.left, this.bounds.top, this.bounds.width, this.bounds.height);
       ctx.clip();
 
-      const grad = ctx.createLinearGradient(0, this.scanOffset - 22, 0, this.scanOffset + 2);
-      grad.addColorStop(0, "rgba(56, 189, 248, 0)");
-      grad.addColorStop(1, "rgba(56, 189, 248, 0.08)");
-      ctx.fillStyle = grad;
-      ctx.fillRect(this.bounds.left, this.scanOffset - 22, this.bounds.width, 24);
+      if (!this.scannerGradient) {
+        this.scannerGradient = ctx.createLinearGradient(0, 0, 0, 24);
+        this.scannerGradient.addColorStop(0, "rgba(56, 189, 248, 0)");
+        this.scannerGradient.addColorStop(1, "rgba(56, 189, 248, 0.08)");
+      }
+      ctx.translate(0, this.scanOffset - 22);
+      ctx.fillStyle = this.scannerGradient;
+      ctx.fillRect(this.bounds.left, 0, this.bounds.width, 24);
       ctx.restore();
     }
 
@@ -3952,11 +3982,18 @@
     render() {
       const ctx = this.ctx;
       ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-      ctx.clearRect(0, 0, this.width, this.height);
 
-      this.drawBackground(ctx);
-      this.drawWalkablePaths(ctx);
-      this.drawGrid(ctx);
+      if (this.staticLayerCanvas) {
+        if (this.staticLayerDirty) {
+          this.rebuildStaticLayer();
+        }
+        ctx.drawImage(this.staticLayerCanvas, 0, 0, this.width, this.height);
+      } else {
+        ctx.clearRect(0, 0, this.width, this.height);
+        this.drawBackground(ctx);
+        this.drawWalkablePaths(ctx);
+        this.drawGrid(ctx);
+      }
       this.drawScannerLine(ctx);
 
       this.drawZone(ctx, this.startZone, "#38bdf8", "START BAY");
@@ -4046,10 +4083,13 @@
       if (!this.lastTimestamp) {
         this.lastTimestamp = timestamp;
       }
-      const dt = Math.min((timestamp - this.lastTimestamp) / 1000, GAME_CONFIG.maxDeltaSeconds);
+      const rawDt = (timestamp - this.lastTimestamp) / 1000;
+      const dt = Math.max(0, Math.min(rawDt, GAME_CONFIG.maxDeltaSeconds));
       this.lastTimestamp = timestamp;
 
-      this.update(dt);
+      if (dt > 0) {
+        this.update(dt);
+      }
       this.render();
       requestAnimationFrame(this.loop);
     };
@@ -4085,6 +4125,7 @@
     const canvas = document.getElementById("gameCanvas");
     if (!canvas) return;
     const game = new SecurityShiftGame(canvas);
+    window.__securityShiftGame = game;
     game.start();
   });
 })();

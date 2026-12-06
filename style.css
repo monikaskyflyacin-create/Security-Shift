@@ -40,7 +40,7 @@ body {
 
 .hud-bar {
   width: 100%;
-  max-width: 960px;
+  max-width: 1020px;
   padding: 10px 16px;
   background: var(--bg-panel);
   border: 1px solid var(--border-subtle);
@@ -91,7 +91,7 @@ body {
 }
 
 .hud-item-wide {
-  min-width: 118px;
+  min-width: 132px;
 }
 
 .hud-label {
@@ -215,7 +215,7 @@ body {
 
 .control-strip {
   width: 100%;
-  max-width: 960px;
+  max-width: 1020px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
