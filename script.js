@@ -401,7 +401,7 @@
       name: "SECTOR 04 // OMEGA CORE SANCTUM",
       startZone: { x: 40, y: 230, width: 60, height: 80, label: "START" },
       checkpointZone: { x: 454, y: 204, width: 34, height: 132, label: "OMEGA GATE" },
-      exitZone: { x: 842, y: 230, width: 70, height: 80, label: "EXIT" },
+      exitZone: { x: 848, y: 230, width: 64, height: 80, label: "EXIT" },
       walkablePaths: [
         { x: 24, y: 52, width: 430, height: 436 },
         { x: 454, y: 204, width: 34, height: 132 },
@@ -426,8 +426,8 @@
         { x: 24, y: 24, width: 912, height: 28, kind: "wall", label: "NORTH WALL" },
         { x: 24, y: 488, width: 912, height: 28, kind: "wall", label: "SOUTH WALL" },
         // Sector 1 cover pillars around rotating radar D-01
-        { x: 170, y: 120, width: 32, height: 32, kind: "pillar", label: "RADAR PILLAR N" },
-        { x: 170, y: 388, width: 32, height: 32, kind: "pillar", label: "RADAR PILLAR S" },
+        { x: 180, y: 148, width: 32, height: 32, kind: "pillar", label: "RADAR PILLAR N" },
+        { x: 180, y: 360, width: 32, height: 32, kind: "pillar", label: "RADAR PILLAR S" },
         // Midpoint Omega bulkhead
         { x: 454, y: 52, width: 34, height: 152, kind: "wall", label: "OMEGA WALL N" },
         { x: 454, y: 336, width: 34, height: 152, kind: "wall", label: "OMEGA WALL S" },
@@ -509,9 +509,9 @@
           id: "D-01",
           label: "SECTOR 1 RADAR",
           kind: "rotating",
-          cx: 186,
+          cx: 196,
           cy: 270,
-          beamLength: 92,
+          beamLength: 96,
           beamSpread: 0.44,
           period: 4.0,
           phaseOffset: 0,
@@ -593,9 +593,9 @@
           id: "H-04",
           label: "OMEGA EXIT BARRIER",
           kind: "timed_laser",
-          x: 820,
+          x: 818,
           y: 228,
-          width: 12,
+          width: 10,
           height: 84,
           period: 3.4,
           phaseOffset: 0,
@@ -661,6 +661,20 @@
     for (const obs of obstacles) {
       if (!obs.solid) continue;
       if (segmentIntersectsRect(x1, y1, x2, y2, obs)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  function hasRadarLineOfSight(cx, cy, px, py, obstacles = []) {
+    for (const obs of obstacles) {
+      if (!obs.solid) continue;
+      const containsHub =
+        cx >= obs.x && cx <= obs.x + obs.width &&
+        cy >= obs.y && cy <= obs.y + obs.height;
+      if (containsHub) continue;
+      if (segmentIntersectsRect(cx, cy, px, py, obs)) {
         return false;
       }
     }
@@ -1723,7 +1737,7 @@
           ctx.stroke();
         } else if (hazard.kind === "timed_laser") {
           const u = ((elapsed / hazard.period + hazard.phaseOffset) % 1 + 1) % 1;
-          const [start, end] = hazard.activeWindow;
+          const [start, end] = hazard.getWindowForTime(elapsed);
           const nextEdge = hazard.isActive ? end : start;
           const deltaU = nextEdge >= u ? nextEdge - u : 1 - u + nextEdge;
           const secLeft = (deltaU * hazard.period).toFixed(1);
@@ -1738,7 +1752,8 @@
           ctx.font = "700 8px Consolas, monospace";
           ctx.textAlign = "center";
           ctx.fillStyle = hazard.isActive ? "#fda4af" : (hazard.isArming ? "#fde68a" : "#7dd3fc");
-          ctx.fillText(`${secLeft}s`, hazard.x + hazard.width / 2, barY - 3);
+          const shiftTag = hazard.altActiveWindow ? ` ${hazard.cycleMode}` : "";
+          ctx.fillText(`${secLeft}s${shiftTag}`, hazard.x + hazard.width / 2, barY - 3);
         }
       }
       ctx.restore();
@@ -1828,6 +1843,7 @@
       this.isActive = true;
       this.isArming = false;
       this.armProgress = 0;
+      this.cycleMode = "A";
       this.cycleU = 0;
       this.pulseTimer = 0;
       this.hitFlash = 0;
@@ -1866,6 +1882,8 @@
       const raw = elapsed / this.period + this.phaseOffset;
       const u = ((raw % 1) + 1) % 1;
       this.cycleU = u;
+      this.cycleMode =
+        this.altActiveWindow && Math.abs(Math.floor(raw)) % 2 === 1 ? "B" : "A";
 
       const [start, end] = this.getWindowForTime(elapsed);
       this.currentWindow = [start, end];
@@ -1969,22 +1987,41 @@
 
       if (this.kind === "sweep_laser") {
         ctx.save();
-        ctx.fillStyle = this.hitFlash > 0
-          ? "rgba(251, 113, 133, 0.72)"
-          : `rgba(244, 63, 94, ${0.34 + pulse * 0.22})`;
-        ctx.fillRect(this.x, this.y, this.width, this.height);
+        if (this.isActive) {
+          ctx.fillStyle = this.hitFlash > 0
+            ? "rgba(251, 113, 133, 0.72)"
+            : `rgba(244, 63, 94, ${0.34 + pulse * 0.22})`;
+          ctx.fillRect(this.x, this.y, this.width, this.height);
 
-        // Hot inner laser core
-        ctx.fillStyle = "#fda4af";
-        ctx.fillRect(this.x + this.width / 2 - 1.5, this.y + 4, 3, this.height - 8);
+          // Hot inner laser core
+          ctx.fillStyle = "#fda4af";
+          ctx.fillRect(this.x + this.width / 2 - 1.5, this.y + 4, 3, this.height - 8);
 
-        ctx.strokeStyle = "#fb7185";
-        ctx.lineWidth = 1.5;
-        ctx.strokeRect(this.x, this.y, this.width, this.height);
+          ctx.strokeStyle = "#fb7185";
+          ctx.lineWidth = 1.5;
+          ctx.strokeRect(this.x, this.y, this.width, this.height);
+        } else if (this.isArming) {
+          ctx.fillStyle = `rgba(251, 191, 36, ${0.14 + this.armProgress * 0.16})`;
+          ctx.fillRect(this.x, this.y, this.width, this.height);
+          ctx.strokeStyle = "#fbbf24";
+          ctx.lineWidth = 1.5;
+          ctx.setLineDash([4, 3]);
+          ctx.strokeRect(this.x, this.y, this.width, this.height);
+          ctx.setLineDash([]);
+        } else {
+          ctx.fillStyle = "rgba(56, 189, 248, 0.08)";
+          ctx.fillRect(this.x, this.y, this.width, this.height);
+          ctx.strokeStyle = "rgba(56, 189, 248, 0.45)";
+          ctx.lineWidth = 1.2;
+          ctx.setLineDash([4, 4]);
+          ctx.strokeRect(this.x, this.y, this.width, this.height);
+          ctx.setLineDash([]);
+        }
 
         // Emitter caps
+        const capStroke = this.isActive ? "#f43f5e" : (this.isArming ? "#fbbf24" : "#38bdf8");
         ctx.fillStyle = "#1e293b";
-        ctx.strokeStyle = "#f43f5e";
+        ctx.strokeStyle = capStroke;
         ctx.fillRect(this.x - 2, this.y - 3, this.width + 4, 6);
         ctx.strokeRect(this.x - 2, this.y - 3, this.width + 4, 6);
         ctx.fillRect(this.x - 2, this.y + this.height - 3, this.width + 4, 6);
@@ -2097,7 +2134,9 @@
         ctx.textAlign = "center";
         ctx.fillStyle = this.isActive ? "#fda4af" : (this.isArming ? "#fde68a" : "#7dd3fc");
         ctx.fillText(
-          this.isActive ? `${this.id} HOT` : (this.isArming ? `${this.id} ARM` : `${this.id}`),
+          this.isActive
+            ? `${this.id} HOT${this.altActiveWindow ? `·${this.cycleMode}` : ""}`
+            : (this.isArming ? `${this.id} ARM` : `${this.id}${this.altActiveWindow ? `·${this.cycleMode}` : ""}`),
           this.cx,
           this.cy + 22
         );
@@ -2156,6 +2195,7 @@
       this.warningLead = warningLead;
       this.isActive = false;
       this.isArming = false;
+      this.cycleMode = "A";
       this.detectionPulse = 0;
       this.scanPhase = 0;
     }
@@ -2184,7 +2224,7 @@
       return this.isInCycleWindow(cycleProgress, start, end);
     }
 
-    checkPlayerCollisionAtTime(playerBox, elapsed, cycleProgress, cycleNumber = 1) {
+    checkPlayerCollisionAtTime(playerBox, elapsed, cycleProgress, cycleNumber = 1, obstacles = []) {
       if (!this.active || !playerBox) return false;
       if (!this.isActiveAtCycleProgress(cycleProgress, cycleNumber)) return false;
 
@@ -2201,13 +2241,17 @@
         const pointAngle = Math.atan2(dy, dx);
         let diff = ((pointAngle - angle + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
         const angularPadding = dist > 16 ? Math.atan2(12, dist) : Math.PI;
-        return Math.abs(diff) <= this.beamSpread / 2 + angularPadding;
+        if (Math.abs(diff) > this.beamSpread / 2 + angularPadding) {
+          return false;
+        }
+        return hasRadarLineOfSight(this.cx, this.cy, px, py, obstacles);
       }
 
       return checkSpriteCollision(playerBox, this);
     }
 
     updateForCycle(cycleProgress, dt, elapsed = 0, cycleNumber = 1) {
+      this.cycleMode = this.altActiveWindow && cycleNumber % 2 === 0 ? "B" : "A";
       const [start, end] = this.getWindowForCycle(cycleNumber);
       if (start <= 0 && end >= 1) {
         this.isActive = true;
@@ -2362,7 +2406,10 @@
       ctx.font = "700 9px Consolas, monospace";
       ctx.textAlign = "center";
       ctx.fillStyle = dotColor;
-      const tag = this.isActive ? `${this.id} ACTIVE` : (this.isArming ? `${this.id} ARMING` : `${this.id} SAFE`);
+      const shiftSuffix = this.altActiveWindow ? `·${this.cycleMode}` : "";
+      const tag = this.isActive
+        ? `${this.id}${shiftSuffix} ACTIVE`
+        : (this.isArming ? `${this.id}${shiftSuffix} ARM` : `${this.id}${shiftSuffix} SAFE`);
       ctx.fillText(tag, this.x + this.width / 2, this.y + this.height / 2 + 3);
       ctx.restore();
     }
@@ -3195,7 +3242,7 @@
         const sampleCycleNum = Math.floor(sampleTime / cycleDuration) + 1;
 
         for (const zone of this.detectionZones) {
-          if (zone.checkPlayerCollisionAtTime(playerBox, sampleTime, sampleProgress, sampleCycleNum)) {
+          if (zone.checkPlayerCollisionAtTime(playerBox, sampleTime, sampleProgress, sampleCycleNum, allObstacles)) {
             if (!hitMap.has(zone.id)) {
               hitMap.set(zone.id, { entity: zone, label: zone.label, id: zone.id });
             }
@@ -3970,6 +4017,7 @@
     checkSpriteCollision,
     segmentIntersectsRect,
     hasLineOfSight,
+    hasRadarLineOfSight,
     getCollisionOverlap,
     resolveStaticCollisions,
     SecurityShiftGame
