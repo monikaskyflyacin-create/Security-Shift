@@ -101,6 +101,132 @@
           activeWindow: [0.55, 0.94],
           warningLead: 0.08
         }
+      ],
+      predictionTargets: ["P-01"],
+      hazards: []
+    },
+    2: {
+      name: "SECTOR 02 // DUAL-CYCLE MATRIX",
+      startZone: { x: 44, y: 230, width: 72, height: 80, label: "START" },
+      checkpointZone: { x: 458, y: 198, width: 36, height: 144, label: "STEP 2 GATE" },
+      exitZone: { x: 836, y: 230, width: 76, height: 80, label: "EXIT" },
+      walkablePaths: [
+        { x: 24, y: 52, width: 434, height: 436 },
+        { x: 458, y: 198, width: 36, height: 144 },
+        { x: 494, y: 52, width: 442, height: 436 }
+      ],
+      guideLines: [
+        { x1: 120, y1: 270, x2: 230, y2: 270 },
+        { x1: 282, y1: 140, x2: 450, y2: 250 },
+        { x1: 282, y1: 400, x2: 450, y2: 290 },
+        { x1: 498, y1: 270, x2: 540, y2: 110 },
+        { x1: 498, y1: 270, x2: 540, y2: 430 },
+        { x1: 770, y1: 110, x2: 832, y2: 250 },
+        { x1: 770, y1: 430, x2: 832, y2: 290 }
+      ],
+      floorHints: [
+        { x: 240, y: 74, text: "STEP 1 // SWEEP LASER & PING-PONG PATROL", color: "rgba(56, 189, 248, 0.74)" },
+        { x: 654, y: 72, text: "STEP 2 // LOOP PATROL & PULSE HAZARDS", color: "rgba(251, 191, 36, 0.82)" },
+        { x: 654, y: 474, text: "PREDICT BOTH P-01 & P-02 TO SYNC SHIFT", color: "rgba(148, 163, 184, 0.68)" }
+      ],
+      obstacles: [
+        { x: 24, y: 24, width: 912, height: 28, kind: "wall", label: "NORTH WALL" },
+        { x: 24, y: 488, width: 912, height: 28, kind: "wall", label: "SOUTH WALL" },
+        { x: 458, y: 52, width: 36, height: 146, kind: "wall", label: "BULKHEAD NORTH" },
+        { x: 458, y: 342, width: 36, height: 146, kind: "wall", label: "BULKHEAD SOUTH" },
+        // Left chamber tactical cover
+        { x: 176, y: 148, width: 54, height: 34, kind: "console", label: "TERMINAL A" },
+        { x: 176, y: 358, width: 54, height: 34, kind: "console", label: "TERMINAL B" },
+        { x: 240, y: 242, width: 42, height: 56, kind: "pillar", label: "SHIELD PILLAR" },
+        // Right chamber central core & exit cover
+        { x: 604, y: 210, width: 100, height: 100, kind: "server", label: "CORE MATRIX" },
+        { x: 786, y: 124, width: 36, height: 36, kind: "pillar", label: "NORTH PILLAR" },
+        { x: 786, y: 380, width: 36, height: 36, kind: "pillar", label: "SOUTH PILLAR" }
+      ],
+      cycleDuration: 6.0,
+      cycleGateX: 760,
+      predictionTargets: ["P-01", "P-02"],
+      patrols: [
+        {
+          id: "P-01",
+          label: "PATROL DRONE A",
+          pattern: "pingpong",
+          period: 6.0,
+          phaseOffset: 0,
+          width: 26,
+          height: 26,
+          waypoints: [
+            { x: 382, y: 76 },
+            { x: 382, y: 436 }
+          ]
+        },
+        {
+          id: "P-02",
+          label: "CORE LOOP DRONE B",
+          pattern: "loop",
+          period: 6.0,
+          phaseOffset: 0,
+          width: 26,
+          height: 26,
+          waypoints: [
+            { x: 544, y: 150 },
+            { x: 764, y: 150 },
+            { x: 764, y: 370 },
+            { x: 544, y: 370 }
+          ]
+        }
+      ],
+      detectionZones: [
+        {
+          id: "D-01",
+          label: "EXIT GATE SENSOR",
+          x: 786,
+          y: 230,
+          width: 32,
+          height: 80,
+          activeWindow: [0.35, 0.72],
+          warningLead: 0.08
+        }
+      ],
+      hazards: [
+        {
+          id: "H-01",
+          label: "SWEEP LASER RAIL",
+          kind: "sweep_laser",
+          width: 12,
+          height: 92,
+          period: 4.0,
+          phaseOffset: 0.15,
+          activeWindow: [0, 1],
+          waypoints: [
+            { x: 312, y: 62 },
+            { x: 312, y: 334 }
+          ]
+        },
+        {
+          id: "H-02",
+          label: "NORTH PULSE NODE",
+          kind: "pulse_node",
+          cx: 654,
+          cy: 92,
+          maxRadius: 42,
+          period: 4.5,
+          phaseOffset: 0,
+          activeWindow: [0.45, 0.78],
+          warningLead: 0.2
+        },
+        {
+          id: "H-03",
+          label: "SOUTH PULSE NODE",
+          kind: "pulse_node",
+          cx: 654,
+          cy: 448,
+          maxRadius: 42,
+          period: 4.5,
+          phaseOffset: 0.5,
+          activeWindow: [0.45, 0.78],
+          warningLead: 0.2
+        }
       ]
     }
   };
@@ -639,7 +765,7 @@
       let facingAngle = this.facingAngle;
 
       for (const seg of this.segments) {
-        if (accumulated + seg.length >= targetDist || seg === this.segments[this.segments.length - 1]) {
+        if (accumulated + seg.length > targetDist || seg === this.segments[this.segments.length - 1]) {
           const localT = clamp((targetDist - accumulated) / seg.length, 0, 1);
           x = seg.start.x + seg.dx * localT;
           y = seg.start.y + seg.dy * localT;
@@ -660,7 +786,8 @@
     }
 
     getNextCycleDirection(cycleTime) {
-      const nextSample = this.sampleAtTime(cycleTime + this.period * 0.5);
+      const lookaheadFraction = this.pattern === "loop" ? 0.25 : 0.5;
+      const nextSample = this.sampleAtTime(cycleTime + this.period * lookaheadFraction);
       return nextSample.directionLabel;
     }
 
@@ -909,6 +1036,274 @@
       }
       ctx.restore();
     }
+
+    drawHazards(ctx, hazards = [], elapsed = 0) {
+      if (!hazards || hazards.length === 0) return;
+      ctx.save();
+      for (const hazard of hazards) {
+        if (hazard.kind === "sweep_laser") {
+          const future = hazard.sampleAtTime(elapsed + 0.75);
+          ctx.strokeStyle = "rgba(56, 189, 248, 0.45)";
+          ctx.fillStyle = "rgba(56, 189, 248, 0.12)";
+          ctx.lineWidth = 1.2;
+          ctx.setLineDash([4, 3]);
+          ctx.fillRect(future.x, future.y, hazard.width, hazard.height);
+          ctx.strokeRect(future.x, future.y, hazard.width, hazard.height);
+          ctx.setLineDash([]);
+        } else if (hazard.kind === "pulse_node") {
+          const u = ((elapsed / hazard.period + hazard.phaseOffset) % 1 + 1) % 1;
+          ctx.strokeStyle = hazard.isActive
+            ? "rgba(248, 113, 113, 0.5)"
+            : (hazard.isArming ? "rgba(251, 191, 36, 0.7)" : "rgba(56, 189, 248, 0.45)");
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(hazard.cx, hazard.cy, 15, -Math.PI / 2, -Math.PI / 2 + u * Math.PI * 2);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+  }
+
+  class DynamicHazard extends Sprite {
+    constructor({
+      id = "H-00",
+      label = "DYNAMIC HAZARD",
+      kind = "sweep_laser",
+      x = 0,
+      y = 0,
+      width = 12,
+      height = 80,
+      cx = 0,
+      cy = 0,
+      maxRadius = 40,
+      waypoints = [],
+      period = 4.0,
+      phaseOffset = 0,
+      activeWindow = [0, 1],
+      warningLead = 0.18
+    } = {}) {
+      const initX = kind === "pulse_node" ? cx - maxRadius : (waypoints[0] ? waypoints[0].x : x);
+      const initY = kind === "pulse_node" ? cy - maxRadius : (waypoints[0] ? waypoints[0].y : y);
+      const initW = kind === "pulse_node" ? maxRadius * 2 : width;
+      const initH = kind === "pulse_node" ? maxRadius * 2 : height;
+
+      super({
+        x: initX,
+        y: initY,
+        width: initW,
+        height: initH,
+        color: "#f43f5e",
+        label
+      });
+
+      this.id = id;
+      this.kind = kind;
+      this.cx = cx;
+      this.cy = cy;
+      this.maxRadius = maxRadius;
+      this.waypoints = waypoints.map((pt) => ({ ...pt }));
+      this.period = Math.max(0.5, period);
+      this.phaseOffset = phaseOffset;
+      this.activeWindow = activeWindow;
+      this.warningLead = warningLead;
+      this.isActive = true;
+      this.isArming = false;
+      this.armProgress = 0;
+      this.cycleU = 0;
+      this.pulseTimer = 0;
+      this.hitFlash = 0;
+      this.updateForCycle(0, 0);
+    }
+
+    isInWindow(u, start, end) {
+      if (start <= end) {
+        return u >= start && u <= end;
+      }
+      return u >= start || u <= end;
+    }
+
+    sampleAtTime(elapsed) {
+      if (this.waypoints.length < 2) {
+        return { x: this.x, y: this.y };
+      }
+      const raw = elapsed / this.period + this.phaseOffset;
+      const u = ((raw % 1) + 1) % 1;
+      const ping = u < 0.5 ? u * 2 : (1 - u) * 2;
+      const a = this.waypoints[0];
+      const b = this.waypoints[1];
+      return {
+        x: a.x + (b.x - a.x) * ping,
+        y: a.y + (b.y - a.y) * ping
+      };
+    }
+
+    updateForCycle(elapsed, dt) {
+      const raw = elapsed / this.period + this.phaseOffset;
+      const u = ((raw % 1) + 1) % 1;
+      this.cycleU = u;
+
+      const [start, end] = this.activeWindow;
+      if (start <= 0 && end >= 1) {
+        this.isActive = true;
+        this.isArming = false;
+        this.armProgress = 0;
+      } else {
+        this.isActive = this.isInWindow(u, start, end);
+        const warnStart = ((start - this.warningLead) % 1 + 1) % 1;
+        this.isArming = !this.isActive && this.isInWindow(u, warnStart, start);
+        if (this.isArming && this.warningLead > 0) {
+          const dist = start >= warnStart ? u - warnStart : (u >= warnStart ? u - warnStart : 1 - warnStart + u);
+          this.armProgress = clamp(dist / this.warningLead, 0, 1);
+        } else {
+          this.armProgress = 0;
+        }
+      }
+
+      if (this.kind === "sweep_laser") {
+        const pos = this.sampleAtTime(elapsed);
+        this.x = pos.x;
+        this.y = pos.y;
+      }
+
+      this.pulseTimer = (this.pulseTimer + dt * 4) % (Math.PI * 2);
+      if (this.hitFlash > 0) {
+        this.hitFlash = Math.max(0, this.hitFlash - dt);
+      }
+    }
+
+    triggerDetection() {
+      this.hitFlash = 0.55;
+    }
+
+    checkPlayerCollision(player) {
+      if (!this.active || !this.isActive || !player) return false;
+      if (this.kind === "pulse_node") {
+        const closestX = clamp(this.cx, player.x, player.x + player.width);
+        const closestY = clamp(this.cy, player.y, player.y + player.height);
+        const dx = this.cx - closestX;
+        const dy = this.cy - closestY;
+        return dx * dx + dy * dy <= this.maxRadius * this.maxRadius;
+      }
+      return checkSpriteCollision(player, this);
+    }
+
+    drawTrack(ctx) {
+      if (this.kind !== "sweep_laser" || this.waypoints.length < 2) return;
+      ctx.save();
+      const halfW = this.width / 2;
+      const a = this.waypoints[0];
+      const b = this.waypoints[1];
+      ctx.strokeStyle = "rgba(244, 63, 94, 0.25)";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(a.x + halfW, a.y);
+      ctx.lineTo(b.x + halfW, b.y + this.height);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.fillStyle = "rgba(244, 63, 94, 0.55)";
+      ctx.beginPath();
+      ctx.arc(a.x + halfW, a.y, 4, 0, Math.PI * 2);
+      ctx.arc(b.x + halfW, b.y + this.height, 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    draw(ctx) {
+      if (!this.active) return;
+      const pulse = 0.5 + 0.5 * Math.sin(this.pulseTimer);
+
+      if (this.kind === "sweep_laser") {
+        ctx.save();
+        ctx.fillStyle = this.hitFlash > 0
+          ? "rgba(251, 113, 133, 0.72)"
+          : `rgba(244, 63, 94, ${0.34 + pulse * 0.22})`;
+        ctx.fillRect(this.x, this.y, this.width, this.height);
+
+        // Hot inner laser core
+        ctx.fillStyle = "#fda4af";
+        ctx.fillRect(this.x + this.width / 2 - 1.5, this.y + 4, 3, this.height - 8);
+
+        ctx.strokeStyle = "#fb7185";
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(this.x, this.y, this.width, this.height);
+
+        // Emitter caps
+        ctx.fillStyle = "#1e293b";
+        ctx.strokeStyle = "#f43f5e";
+        ctx.fillRect(this.x - 2, this.y - 3, this.width + 4, 6);
+        ctx.strokeRect(this.x - 2, this.y - 3, this.width + 4, 6);
+        ctx.fillRect(this.x - 2, this.y + this.height - 3, this.width + 4, 6);
+        ctx.strokeRect(this.x - 2, this.y + this.height - 3, this.width + 4, 6);
+        ctx.restore();
+        return;
+      }
+
+      if (this.kind === "pulse_node") {
+        ctx.save();
+        // Outer perimeter ring
+        ctx.strokeStyle = this.isActive
+          ? "rgba(244, 63, 94, 0.85)"
+          : (this.isArming ? "rgba(251, 191, 36, 0.65)" : "rgba(56, 189, 248, 0.24)");
+        ctx.lineWidth = this.isActive ? 2 : 1.2;
+        ctx.setLineDash(this.isActive ? [] : [5, 4]);
+        ctx.beginPath();
+        ctx.arc(this.cx, this.cy, this.maxRadius, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        if (this.isActive) {
+          const grad = ctx.createRadialGradient(
+            this.cx,
+            this.cy,
+            4,
+            this.cx,
+            this.cy,
+            this.maxRadius
+          );
+          grad.addColorStop(0, `rgba(251, 113, 133, ${0.52 + pulse * 0.2})`);
+          grad.addColorStop(1, "rgba(244, 63, 94, 0.08)");
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(this.cx, this.cy, this.maxRadius, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (this.isArming) {
+          ctx.strokeStyle = "rgba(251, 191, 36, 0.8)";
+          ctx.fillStyle = "rgba(251, 191, 36, 0.14)";
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(this.cx, this.cy, Math.max(8, this.maxRadius * this.armProgress), 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        } else {
+          ctx.fillStyle = "rgba(56, 189, 248, 0.05)";
+          ctx.beginPath();
+          ctx.arc(this.cx, this.cy, this.maxRadius, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Emitter hub
+        ctx.fillStyle = "#0f172a";
+        ctx.strokeStyle = this.isActive ? "#f43f5e" : (this.isArming ? "#fbbf24" : "#38bdf8");
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(this.cx, this.cy, 9, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.font = "700 8px Consolas, monospace";
+        ctx.textAlign = "center";
+        ctx.fillStyle = this.isActive ? "#fda4af" : (this.isArming ? "#fde68a" : "#7dd3fc");
+        ctx.fillText(
+          this.isActive ? `${this.id} HOT` : (this.isArming ? `${this.id} ARM` : `${this.id}`),
+          this.cx,
+          this.cy + 22
+        );
+        ctx.restore();
+      }
+    }
   }
 
   class SecurityDetectionZone extends Sprite {
@@ -1090,7 +1485,13 @@
         return { text: "0/4 · START SHIFT", pct: 0, meter: "meter-amber" };
       }
       if (!state.predictionLocked) {
-        return { text: "0/4 · PREDICT P-01", pct: 12, meter: "meter-cyan" };
+        const total = state.predictionTargets ? state.predictionTargets.length : 1;
+        const done = Math.min(state.predictionIndex || 0, total);
+        return {
+          text: `${done}/${total} · PREDICT ${state.targetUnitId}`,
+          pct: Math.round(8 + (done / Math.max(1, total)) * 16),
+          meter: "meter-cyan"
+        };
       }
       if (state.hasCheckpoint && !state.step1Cleared) {
         return { text: "1/4 · STEP 1 GATE", pct: 35, meter: "meter-cyan" };
@@ -1110,7 +1511,7 @@
           meter: "meter-emerald"
         };
       }
-      return { text: "4/4 · LEVEL 1 CLEAR", pct: 100, meter: "meter-emerald" };
+      return { text: `4/4 · LEVEL ${state.level} CLEAR`, pct: 100, meter: "meter-emerald" };
     }
 
     sync(state, { player, startZone, exitZone } = {}) {
@@ -1200,6 +1601,7 @@
         level: 1,
         maxLevels: GAME_CONFIG.maxLevels,
         score: 0,
+        levelStartScore: 0,
         integrity: 100,
         shiftTime: 0,
         cycleNumber: 1,
@@ -1207,6 +1609,10 @@
         cyclePhase: "ALPHA",
         predictionOverlay: true,
         predictionLocked: false,
+        predictionTargets: ["P-01"],
+        predictionIndex: 0,
+        predictionMistakes: 0,
+        predictionCooldown: 0,
         predictionFeedback: "",
         predictionFeedbackTone: "success",
         predictionFeedbackTimer: 0,
@@ -1231,11 +1637,6 @@
         onWalkablePath: true
       };
 
-      this.predictionButtons = [
-        { x: 560, y: 486, width: 98, height: 26, keyLabel: "1", value: "DOWN" },
-        { x: 668, y: 486, width: 98, height: 26, keyLabel: "2", value: "UP" }
-      ];
-
       this.playerSpeed = 240;
       this.player = new Player({
         x: 0,
@@ -1253,6 +1654,7 @@
       this.floorHints = [];
       this.obstacles = [];
       this.detectionZones = [];
+      this.hazards = [];
       this.securityCycle = null;
       this.predictor = new SecurityPredictor();
 
@@ -1292,12 +1694,21 @@
       this.detectionZones = (layout.detectionZones || []).map(
         (zone) => new SecurityDetectionZone(zone)
       );
+      this.hazards = (layout.hazards || []).map((hazard) => new DynamicHazard(hazard));
       this.securityCycle = new SecurityCycleSystem({
         cycleDuration: layout.cycleDuration || 6.0,
         patrols: layout.patrols || []
       });
+      this.state.predictionTargets = (
+        layout.predictionTargets || this.securityCycle.units.map((u) => u.id)
+      ).slice();
+      this.state.predictionIndex = 0;
+      this.state.targetUnitId = this.state.predictionTargets[0] || "P-01";
       for (const zone of this.detectionZones) {
         zone.updateForCycle(0, 0);
+      }
+      for (const hazard of this.hazards) {
+        hazard.updateForCycle(0, 0);
       }
       this.resetPlayerToStart();
     }
@@ -1324,6 +1735,9 @@
       for (const zone of this.detectionZones) {
         zone.detectionPulse = 0;
       }
+      for (const hazard of this.hazards) {
+        hazard.hitFlash = 0;
+      }
     }
 
     restartShift() {
@@ -1333,10 +1747,21 @@
       this.state.detectionCount = 0;
       this.state.alertLevel = "CLEAR";
       this.state.predictionLocked = false;
+      this.state.predictionIndex = 0;
+      this.state.predictionMistakes = 0;
+      this.state.predictionCooldown = 0;
+      this.state.targetUnitId = this.state.predictionTargets[0] || "P-01";
       this.state.predictionFeedback = "";
       this.state.predictionFeedbackTimer = 0;
-      if (this.state.mode === "COMPLETE" || this.state.mode === "ALERT") {
+      if (this.state.mode === "ALERT") {
+        this.state.level = 1;
         this.state.score = 0;
+        this.state.levelStartScore = 0;
+        this.loadLevel(1);
+      } else if (this.state.mode === "COMPLETE") {
+        this.state.score = this.state.levelStartScore;
+      } else {
+        this.state.score = this.state.levelStartScore;
       }
       if (this.securityCycle) {
         this.securityCycle.reset();
@@ -1347,7 +1772,39 @@
       for (const zone of this.detectionZones) {
         zone.updateForCycle(0, 0);
       }
+      for (const hazard of this.hazards) {
+        hazard.updateForCycle(0, 0);
+      }
       this.resetPlayerToStart();
+      this.state.mode = "OBSERVE";
+      this.syncHUD();
+    }
+
+    advanceToNextLevel() {
+      const nextLevel = this.state.level + 1;
+      if (!LEVEL_LAYOUTS[nextLevel]) {
+        this.restartShift();
+        return;
+      }
+      this.state.level = nextLevel;
+      this.state.levelStartScore = this.state.score;
+      this.state.shiftTime = 0;
+      this.state.integrity = 100;
+      this.state.alertFlash = 0;
+      this.state.detectionCount = 0;
+      this.state.alertLevel = "CLEAR";
+      this.state.predictionLocked = false;
+      this.state.predictionMistakes = 0;
+      this.state.predictionCooldown = 0;
+      this.state.predictionFeedback = "";
+      this.state.predictionFeedbackTimer = 0;
+      this.loadLevel(nextLevel);
+      if (this.securityCycle) {
+        this.securityCycle.reset();
+        this.state.cycleNumber = this.securityCycle.getCycleNumber();
+        this.state.cycleProgress = this.securityCycle.getCycleProgress();
+        this.state.cyclePhase = this.securityCycle.getCyclePhase();
+      }
       this.state.mode = "OBSERVE";
       this.syncHUD();
     }
@@ -1448,13 +1905,20 @@
         if (key === " " || key === "enter") {
           if (this.state.mode === "STANDBY") {
             this.startShift();
-          } else if (this.state.mode === "COMPLETE" || this.state.mode === "ALERT") {
+          } else if (this.state.mode === "COMPLETE") {
+            if (LEVEL_LAYOUTS[this.state.level + 1]) {
+              this.advanceToNextLevel();
+            } else {
+              this.restartShift();
+            }
+          } else if (this.state.mode === "ALERT") {
             this.restartShift();
           }
-        } else if (key === "1" && this.state.mode === "OBSERVE") {
-          this.submitPrediction("DOWN");
-        } else if (key === "2" && this.state.mode === "OBSERVE") {
-          this.submitPrediction("UP");
+        } else if (["1", "2", "3", "4"].includes(key) && this.state.mode === "OBSERVE") {
+          const btn = this.getPredictionButtons().find((item) => item.keyLabel === key);
+          if (btn) {
+            this.submitPrediction(btn.value);
+          }
         } else if (key === "v") {
           this.state.predictionOverlay = !this.state.predictionOverlay;
         } else if (key === "p") {
@@ -1473,7 +1937,7 @@
           this.startShift();
         } else if (this.state.mode === "OBSERVE") {
           const pos = this.screenToCanvas(event.clientX, event.clientY);
-          for (const btn of this.predictionButtons) {
+          for (const btn of this.getPredictionButtons()) {
             if (
               pos.x >= btn.x &&
               pos.x <= btn.x + btn.width &&
@@ -1484,7 +1948,13 @@
               break;
             }
           }
-        } else if (this.state.mode === "COMPLETE" || this.state.mode === "ALERT") {
+        } else if (this.state.mode === "COMPLETE") {
+          if (LEVEL_LAYOUTS[this.state.level + 1]) {
+            this.advanceToNextLevel();
+          } else {
+            this.restartShift();
+          }
+        } else if (this.state.mode === "ALERT") {
           this.restartShift();
         }
       });
@@ -1499,8 +1969,36 @@
       );
     }
 
+    getPredictionButtons() {
+      const target = this.getTargetObservationUnit();
+      if (target && target.pattern === "loop") {
+        return [
+          { x: 472, y: 486, width: 86, height: 26, keyLabel: "1", value: "DOWN" },
+          { x: 564, y: 486, width: 86, height: 26, keyLabel: "2", value: "UP" },
+          { x: 656, y: 486, width: 86, height: 26, keyLabel: "3", value: "LEFT" },
+          { x: 748, y: 486, width: 86, height: 26, keyLabel: "4", value: "RIGHT" }
+        ];
+      }
+      if (target && target.waypoints && target.waypoints.length >= 2) {
+        const dx = Math.abs(target.waypoints[1].x - target.waypoints[0].x);
+        const dy = Math.abs(target.waypoints[1].y - target.waypoints[0].y);
+        if (dx > dy) {
+          return [
+            { x: 642, y: 486, width: 92, height: 26, keyLabel: "1", value: "RIGHT" },
+            { x: 744, y: 486, width: 92, height: 26, keyLabel: "2", value: "LEFT" }
+          ];
+        }
+      }
+      return [
+        { x: 642, y: 486, width: 92, height: 26, keyLabel: "1", value: "DOWN" },
+        { x: 744, y: 486, width: 92, height: 26, keyLabel: "2", value: "UP" }
+      ];
+    }
+
     submitPrediction(predictedDirection) {
       if (this.state.mode !== "OBSERVE" || !this.securityCycle) return;
+      if (this.state.predictionCooldown > 0) return;
+
       const targetUnit = this.getTargetObservationUnit();
       if (!targetUnit) {
         this.state.mode = "ACTIVE";
@@ -1510,16 +2008,32 @@
 
       const expectedNext = targetUnit.getNextCycleDirection(this.securityCycle.elapsed);
       if (predictedDirection === expectedNext) {
-        this.state.predictionLocked = true;
         this.state.score += 50;
-        this.state.predictionFeedback = "PATTERN SYNCED (+50)";
-        this.state.predictionFeedbackTone = "success";
-        this.state.predictionFeedbackTimer = 2.2;
-        this.state.mode = "ACTIVE";
+        const nextIndex = this.state.predictionIndex + 1;
+        if (nextIndex < this.state.predictionTargets.length) {
+          this.state.predictionIndex = nextIndex;
+          this.state.targetUnitId = this.state.predictionTargets[nextIndex];
+          this.state.predictionFeedback = `${targetUnit.id} SYNCED (+50) · NOW PREDICT ${this.state.targetUnitId}`;
+          this.state.predictionFeedbackTone = "success";
+          this.state.predictionFeedbackTimer = 2.0;
+        } else {
+          this.state.predictionLocked = true;
+          this.state.predictionFeedback =
+            this.state.predictionTargets.length > 1
+              ? "DUAL PATTERN SYNCED (+50)"
+              : "PATTERN SYNCED (+50)";
+          this.state.predictionFeedbackTone = "success";
+          this.state.predictionFeedbackTimer = 2.2;
+          this.state.mode = "ACTIVE";
+        }
       } else {
-        this.state.predictionFeedback = "MISREAD CYCLE — WATCH GHOST PATH";
+        this.state.predictionMistakes += 1;
+        this.state.predictionCooldown = 0.9;
+        this.state.predictionIndex = 0;
+        this.state.targetUnitId = this.state.predictionTargets[0] || "P-01";
+        this.state.predictionFeedback = `MISREAD ${targetUnit.id} — RE-OBSERVE CYCLE`;
         this.state.predictionFeedbackTone = "warning";
-        this.state.predictionFeedbackTimer = 1.8;
+        this.state.predictionFeedbackTimer = 1.6;
       }
       this.syncHUD();
     }
@@ -1527,6 +2041,10 @@
     startShift() {
       this.state.mode = "OBSERVE";
       this.state.predictionLocked = false;
+      this.state.predictionIndex = 0;
+      this.state.predictionMistakes = 0;
+      this.state.predictionCooldown = 0;
+      this.state.targetUnitId = this.state.predictionTargets[0] || "P-01";
       this.state.predictionFeedback = "";
       this.state.predictionFeedbackTimer = 0;
       this.syncHUD();
@@ -1583,6 +2101,10 @@
         );
       }
 
+      if (this.state.predictionCooldown > 0) {
+        this.state.predictionCooldown = Math.max(0, this.state.predictionCooldown - dt);
+      }
+
       if (this.state.mode !== "ACTIVE" && this.state.mode !== "OBSERVE") {
         return;
       }
@@ -1596,6 +2118,11 @@
 
       for (const zone of this.detectionZones) {
         zone.updateForCycle(this.state.cycleProgress, dt);
+      }
+
+      const cycleElapsed = this.securityCycle ? this.securityCycle.elapsed : 0;
+      for (const hazard of this.hazards) {
+        hazard.updateForCycle(cycleElapsed, dt);
       }
 
       if (this.state.mode === "OBSERVE") {
@@ -1629,15 +2156,25 @@
         this.state.lastCollidedLabel = "";
       }
 
-      // Check sprite collision against active security detection zones and patrol sensors
-      let detectedByZone = null;
+      // Check sprite collision against active security detection zones, hazards, and patrol sensors
+      let detectedByEntity = null;
       let detectedLabel = "";
 
       for (const zone of this.detectionZones) {
         if (zone.isActive && this.player.collidesWith(zone)) {
-          detectedByZone = zone;
+          detectedByEntity = zone;
           detectedLabel = zone.label;
           break;
+        }
+      }
+
+      if (!detectedLabel) {
+        for (const hazard of this.hazards) {
+          if (hazard.checkPlayerCollision(this.player)) {
+            detectedByEntity = hazard;
+            detectedLabel = hazard.label;
+            break;
+          }
         }
       }
 
@@ -1660,8 +2197,8 @@
           this.state.integrity = Math.max(0, this.state.integrity - 25);
           this.state.alertFlash = 0.55;
           this.player.invulnerableTimer = 1.2;
-          if (detectedByZone) {
-            detectedByZone.triggerDetection();
+          if (detectedByEntity && typeof detectedByEntity.triggerDetection === "function") {
+            detectedByEntity.triggerDetection();
           }
           if (this.state.integrity <= 0) {
             this.state.mode = "ALERT";
@@ -1754,11 +2291,12 @@
       this.state.mode = "COMPLETE";
       this.player.setInputVector(0, 0);
 
-      const baseBonus = 100;
+      const baseBonus = 100 * this.state.level;
       const stealthClear = this.state.detectionCount === 0;
       const stealthBonus = stealthClear ? 50 : 0;
+      const accuracyBonus = this.state.predictionMistakes === 0 ? 50 : 0;
       const integrityBonus = Math.round(this.state.integrity * 0.5);
-      this.state.score += baseBonus + stealthBonus + integrityBonus;
+      this.state.score += baseBonus + stealthBonus + accuracyBonus + integrityBonus;
 
       this.state.completionSummary = {
         level: this.state.level,
@@ -1769,6 +2307,7 @@
         stealthClear,
         baseBonus,
         stealthBonus,
+        accuracyBonus,
         integrityBonus,
         totalScore: this.state.score
       };
@@ -2029,35 +2568,48 @@
     drawObservationBar(ctx) {
       const target = this.getTargetObservationUnit();
       const currentDir = target ? target.currentDirection : "DOWN";
+      const totalTargets = Math.max(1, this.state.predictionTargets.length);
+      const stepNum = Math.min(this.state.predictionIndex + 1, totalTargets);
+      const buttons = this.getPredictionButtons();
+      const lookaheadSec = target
+        ? (target.pattern === "loop" ? target.period * 0.25 : target.period * 0.5).toFixed(1)
+        : "2.5";
 
       ctx.save();
       ctx.fillStyle = "rgba(7, 11, 20, 0.94)";
-      ctx.strokeStyle = "#38bdf8";
+      ctx.strokeStyle = this.state.predictionCooldown > 0 ? "#fbbf24" : "#38bdf8";
       ctx.lineWidth = 1.5;
-      drawRoundedRect(ctx, 160, 483, 640, 32, 6);
+      drawRoundedRect(ctx, 110, 483, 740, 32, 6);
       ctx.fill();
       ctx.stroke();
 
       ctx.textAlign = "left";
-      ctx.font = "700 12px Consolas, monospace";
+      ctx.font = "700 11.5px Consolas, monospace";
       if (this.state.predictionFeedbackTimer > 0 && this.state.predictionFeedback) {
-        ctx.fillStyle = "#fbbf24";
-        ctx.fillText(this.state.predictionFeedback, 176, 503);
+        ctx.fillStyle =
+          this.state.predictionFeedbackTone === "warning" ? "#fbbf24" : "#34d399";
+        ctx.fillText(this.state.predictionFeedback, 124, 503);
       } else {
         ctx.fillStyle = "#e2e8f0";
-        ctx.fillText(`OBSERVE P-01 [${currentDir}] · PREDICT NEXT CYCLE:`, 176, 503);
+        const targetLabel = target ? target.id : "P-01";
+        ctx.fillText(
+          `TARGET ${stepNum}/${totalTargets} · ${targetLabel} [${currentDir}] · NEXT (+${lookaheadSec}s):`,
+          124,
+          503
+        );
       }
 
-      for (const btn of this.predictionButtons) {
-        ctx.fillStyle = "rgba(14, 22, 40, 0.95)";
-        ctx.strokeStyle = "rgba(56, 189, 248, 0.7)";
+      for (const btn of buttons) {
+        const disabled = this.state.predictionCooldown > 0;
+        ctx.fillStyle = disabled ? "rgba(30, 41, 59, 0.75)" : "rgba(14, 22, 40, 0.95)";
+        ctx.strokeStyle = disabled ? "rgba(148, 163, 184, 0.4)" : "rgba(56, 189, 248, 0.7)";
         ctx.lineWidth = 1.5;
         drawRoundedRect(ctx, btn.x, btn.y, btn.width, btn.height, 4);
         ctx.fill();
         ctx.stroke();
 
-        ctx.fillStyle = "#7dd3fc";
-        ctx.font = "700 12px Consolas, monospace";
+        ctx.fillStyle = disabled ? "#94a3b8" : "#7dd3fc";
+        ctx.font = "700 11.5px Consolas, monospace";
         ctx.textAlign = "center";
         ctx.fillText(`[${btn.keyLabel}] ${btn.value}`, btn.x + btn.width / 2, btn.y + 17);
       }
@@ -2152,15 +2704,22 @@
         ctx.fillStyle = "#94a3b8";
         ctx.font = "600 11px Consolas, monospace";
         ctx.fillText(
-          `BONUSES: EXIT +${summary.baseBonus} · INTEGRITY +${summary.integrityBonus} · STEALTH +${summary.stealthBonus}`,
+          `BONUSES: EXIT +${summary.baseBonus} · INTEGRITY +${summary.integrityBonus} · STEALTH +${summary.stealthBonus} · SYNC +${summary.accuracyBonus}`,
           cx,
           cardY + 174
         );
       }
 
+      const hasNextLevel = Boolean(LEVEL_LAYOUTS[this.state.level + 1]);
       ctx.fillStyle = "#34d399";
       ctx.font = "700 13px Consolas, monospace";
-      ctx.fillText("PRESS SPACE OR CLICK TO REPLAY LEVEL 1", cx, cardY + 208);
+      ctx.fillText(
+        hasNextLevel
+          ? `PRESS SPACE OR CLICK FOR LEVEL ${this.state.level + 1} · [R] REPLAY`
+          : `PRESS SPACE OR CLICK TO REPLAY LEVEL ${this.state.level}`,
+        cx,
+        cardY + 208
+      );
       ctx.restore();
     }
 
@@ -2186,12 +2745,20 @@
         zone.draw(ctx);
       }
 
+      for (const hazard of this.hazards) {
+        hazard.drawTrack(ctx);
+      }
+
       if (this.securityCycle) {
         this.securityCycle.drawTracks(ctx);
       }
 
       for (const obstacle of this.obstacles) {
         obstacle.draw(ctx);
+      }
+
+      for (const hazard of this.hazards) {
+        hazard.draw(ctx);
       }
 
       this.drawBoundaries(ctx);
@@ -2204,6 +2771,7 @@
         this.predictor.draw(ctx, this.securityCycle, {
           highlightUnitId: this.state.mode === "OBSERVE" ? this.state.targetUnitId : null
         });
+        this.predictor.drawHazards(ctx, this.hazards, this.securityCycle.elapsed);
       }
 
       if (this.securityCycle) {
@@ -2261,6 +2829,7 @@
     SecurityCycleSystem,
     SecurityPredictor,
     SecurityDetectionZone,
+    DynamicHazard,
     HUDController,
     checkSpriteCollision,
     getCollisionOverlap,
