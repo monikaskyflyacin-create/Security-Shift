@@ -396,6 +396,214 @@
           warningLead: 0.16
         }
       ]
+    },
+    4: {
+      name: "SECTOR 04 // OMEGA CORE SANCTUM",
+      startZone: { x: 40, y: 230, width: 60, height: 80, label: "START" },
+      checkpointZone: { x: 454, y: 204, width: 34, height: 132, label: "OMEGA GATE" },
+      exitZone: { x: 842, y: 230, width: 70, height: 80, label: "EXIT" },
+      walkablePaths: [
+        { x: 24, y: 52, width: 430, height: 436 },
+        { x: 454, y: 204, width: 34, height: 132 },
+        { x: 488, y: 52, width: 448, height: 436 }
+      ],
+      guideLines: [
+        { x1: 104, y1: 270, x2: 170, y2: 140 },
+        { x1: 104, y1: 270, x2: 170, y2: 400 },
+        { x1: 204, y1: 140, x2: 450, y2: 260 },
+        { x1: 204, y1: 400, x2: 450, y2: 280 },
+        { x1: 492, y1: 270, x2: 534, y2: 120 },
+        { x1: 492, y1: 270, x2: 534, y2: 420 },
+        { x1: 720, y1: 120, x2: 786, y2: 270 },
+        { x1: 720, y1: 420, x2: 786, y2: 270 }
+      ],
+      floorHints: [
+        { x: 236, y: 74, text: "OMEGA SECTOR 1 // ROTATING RADAR & FAST PATROL", color: "rgba(56, 189, 248, 0.8)" },
+        { x: 636, y: 72, text: "OMEGA CORE // SHIFTING HAZARDS & COUNTER-RADAR", color: "rgba(251, 191, 36, 0.85)" },
+        { x: 636, y: 474, text: "FINAL SHIFT // ALL CYCLES ACCELERATED", color: "rgba(248, 113, 113, 0.78)" }
+      ],
+      obstacles: [
+        { x: 24, y: 24, width: 912, height: 28, kind: "wall", label: "NORTH WALL" },
+        { x: 24, y: 488, width: 912, height: 28, kind: "wall", label: "SOUTH WALL" },
+        // Sector 1 cover pillars around rotating radar D-01
+        { x: 170, y: 120, width: 32, height: 32, kind: "pillar", label: "RADAR PILLAR N" },
+        { x: 170, y: 388, width: 32, height: 32, kind: "pillar", label: "RADAR PILLAR S" },
+        // Midpoint Omega bulkhead
+        { x: 454, y: 52, width: 34, height: 152, kind: "wall", label: "OMEGA WALL N" },
+        { x: 454, y: 336, width: 34, height: 152, kind: "wall", label: "OMEGA WALL S" },
+        // Sector 2 cover consoles & central Omega Core
+        { x: 510, y: 80, width: 42, height: 28, kind: "console", label: "SHIELD CONSOLE N" },
+        { x: 510, y: 432, width: 42, height: 28, kind: "console", label: "SHIELD CONSOLE S" },
+        { x: 598, y: 232, width: 76, height: 76, kind: "server", label: "OMEGA CORE" },
+        // Final Omega Exit bulkhead
+        { x: 786, y: 52, width: 28, height: 178, kind: "wall", label: "EXIT WALL N" },
+        { x: 786, y: 310, width: 28, height: 178, kind: "wall", label: "EXIT WALL S" }
+      ],
+      movingObstacles: [
+        {
+          id: "M-01",
+          label: "OMEGA SLIDER",
+          width: 34,
+          height: 84,
+          period: 3.8,
+          phaseOffset: 0.25,
+          waypoints: [
+            { x: 376, y: 108 },
+            { x: 376, y: 348 }
+          ]
+        }
+      ],
+      cycleDuration: 4.0,
+      secondaryCycleDuration: 3.2,
+      cycleGateX: 778,
+      predictionTargets: ["P-01", "P-02", "P-03"],
+      patrols: [
+        {
+          id: "P-01",
+          label: "FAST INTERCEPTOR A",
+          pattern: "alternating",
+          period: 3.4,
+          phaseOffset: 0,
+          width: 26,
+          height: 26,
+          waypoints: [
+            { x: 278, y: 254 },
+            { x: 278, y: 72 }
+          ],
+          altWaypoints: [
+            { x: 278, y: 254 },
+            { x: 278, y: 436 }
+          ]
+        },
+        {
+          id: "P-02",
+          label: "OMEGA LOOP DRONE B",
+          pattern: "loop",
+          period: 4.0,
+          phaseOffset: 0,
+          width: 26,
+          height: 26,
+          waypoints: [
+            { x: 534, y: 168 },
+            { x: 712, y: 168 },
+            { x: 712, y: 346 },
+            { x: 534, y: 346 }
+          ]
+        },
+        {
+          id: "P-03",
+          label: "APEX SENTINEL C",
+          pattern: "pingpong",
+          period: 3.2,
+          phaseOffset: 0.25,
+          width: 26,
+          height: 26,
+          waypoints: [
+            { x: 752, y: 74 },
+            { x: 752, y: 436 }
+          ]
+        }
+      ],
+      detectionZones: [
+        {
+          id: "D-01",
+          label: "SECTOR 1 RADAR",
+          kind: "rotating",
+          cx: 186,
+          cy: 270,
+          beamLength: 92,
+          beamSpread: 0.44,
+          period: 4.0,
+          phaseOffset: 0,
+          direction: 1,
+          baseAngle: 0,
+          activeWindow: [0, 1]
+        },
+        {
+          id: "D-02",
+          label: "OMEGA CORE RADAR",
+          kind: "rotating",
+          cx: 636,
+          cy: 270,
+          beamLength: 138,
+          beamSpread: 0.42,
+          period: 3.6,
+          phaseOffset: 0.25,
+          direction: -1,
+          baseAngle: Math.PI,
+          activeWindow: [0, 1]
+        },
+        {
+          id: "D-03",
+          label: "SHIFTING GATE SENSOR",
+          kind: "floor",
+          x: 786,
+          y: 230,
+          width: 28,
+          height: 80,
+          activeWindow: [0.0, 0.44],
+          altActiveWindow: [0.52, 0.94],
+          warningLead: 0.1
+        }
+      ],
+      hazards: [
+        {
+          id: "H-01",
+          label: "SHIFTING SWEEP LASER",
+          kind: "sweep_laser",
+          width: 12,
+          height: 84,
+          period: 3.2,
+          phaseOffset: 0,
+          activeWindow: [0.0, 0.72],
+          altActiveWindow: [0.22, 0.94],
+          warningLead: 0.14,
+          waypoints: [
+            { x: 332, y: 66 },
+            { x: 332, y: 346 }
+          ]
+        },
+        {
+          id: "H-02",
+          label: "OMEGA PULSE NORTH",
+          kind: "pulse_node",
+          cx: 636,
+          cy: 90,
+          maxRadius: 38,
+          period: 3.6,
+          phaseOffset: 0,
+          activeWindow: [0.0, 0.42],
+          altActiveWindow: [0.5, 0.92],
+          warningLead: 0.18
+        },
+        {
+          id: "H-03",
+          label: "OMEGA PULSE SOUTH",
+          kind: "pulse_node",
+          cx: 636,
+          cy: 450,
+          maxRadius: 38,
+          period: 3.6,
+          phaseOffset: 0,
+          activeWindow: [0.5, 0.92],
+          altActiveWindow: [0.0, 0.42],
+          warningLead: 0.18
+        },
+        {
+          id: "H-04",
+          label: "OMEGA EXIT BARRIER",
+          kind: "timed_laser",
+          x: 820,
+          y: 228,
+          width: 12,
+          height: 84,
+          period: 3.4,
+          phaseOffset: 0,
+          activeWindow: [0.35, 0.72],
+          altActiveWindow: [0.05, 0.42],
+          warningLead: 0.15
+        }
+      ]
     }
   };
 
@@ -1551,6 +1759,26 @@
       }
       ctx.restore();
     }
+
+    drawDetectionZones(ctx, zones = [], elapsed = 0) {
+      if (!zones || zones.length === 0) return;
+      ctx.save();
+      for (const zone of zones) {
+        if (zone.kind !== "rotating") continue;
+        const futureAngle = zone.getAngleAtTime(elapsed + 0.6);
+        const halfSpread = zone.beamSpread / 2;
+        ctx.strokeStyle = "rgba(56, 189, 248, 0.42)";
+        ctx.lineWidth = 1.2;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.moveTo(zone.cx, zone.cy);
+        ctx.arc(zone.cx, zone.cy, zone.beamLength, futureAngle - halfSpread, futureAngle + halfSpread);
+        ctx.closePath();
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      ctx.restore();
+    }
   }
 
   class DynamicHazard extends Sprite {
@@ -1569,6 +1797,7 @@
       period = 4.0,
       phaseOffset = 0,
       activeWindow = [0, 1],
+      altActiveWindow = null,
       warningLead = 0.18
     } = {}) {
       const initX = kind === "pulse_node" ? cx - maxRadius : (waypoints[0] ? waypoints[0].x : x);
@@ -1594,6 +1823,7 @@
       this.period = Math.max(0.5, period);
       this.phaseOffset = phaseOffset;
       this.activeWindow = activeWindow;
+      this.altActiveWindow = altActiveWindow;
       this.warningLead = warningLead;
       this.isActive = true;
       this.isArming = false;
@@ -1626,12 +1856,19 @@
       };
     }
 
+    getWindowForTime(elapsed) {
+      if (!this.altActiveWindow) return this.activeWindow;
+      const cycleIdx = Math.floor(elapsed / this.period + this.phaseOffset);
+      return Math.abs(cycleIdx) % 2 === 1 ? this.altActiveWindow : this.activeWindow;
+    }
+
     updateForCycle(elapsed, dt) {
       const raw = elapsed / this.period + this.phaseOffset;
       const u = ((raw % 1) + 1) % 1;
       this.cycleU = u;
 
-      const [start, end] = this.activeWindow;
+      const [start, end] = this.getWindowForTime(elapsed);
+      this.currentWindow = [start, end];
       if (start <= 0 && end >= 1) {
         this.isActive = true;
         this.isArming = false;
@@ -1665,7 +1902,7 @@
     }
 
     isActiveAtTime(elapsed) {
-      const [start, end] = this.activeWindow;
+      const [start, end] = this.getWindowForTime(elapsed);
       if (start <= 0 && end >= 1) return true;
       const raw = elapsed / this.period + this.phaseOffset;
       const u = ((raw % 1) + 1) % 1;
@@ -1873,23 +2110,49 @@
     constructor({
       id = "D-00",
       label = "DETECTION ZONE",
+      kind = "floor",
       x = 0,
       y = 0,
       width = 64,
       height = 64,
+      cx = 0,
+      cy = 0,
+      beamLength = 100,
+      beamSpread = 0.42,
+      period = 4.0,
+      phaseOffset = 0,
+      direction = 1,
+      baseAngle = 0,
       activeWindow = [0, 0.5],
+      altActiveWindow = null,
       warningLead = 0.06
     } = {}) {
+      const initX = kind === "rotating" ? cx - beamLength : x;
+      const initY = kind === "rotating" ? cy - beamLength : y;
+      const initW = kind === "rotating" ? beamLength * 2 : width;
+      const initH = kind === "rotating" ? beamLength * 2 : height;
+
       super({
-        x,
-        y,
-        width,
-        height,
+        x: initX,
+        y: initY,
+        width: initW,
+        height: initH,
         color: "rgba(248, 113, 113, 0.22)",
         label
       });
       this.id = id;
+      this.kind = kind;
+      this.cx = cx;
+      this.cy = cy;
+      this.beamLength = beamLength;
+      this.beamSpread = beamSpread;
+      this.period = Math.max(0.5, period);
+      this.phaseOffset = phaseOffset;
+      this.direction = direction >= 0 ? 1 : -1;
+      this.baseAngle = baseAngle;
+      this.currentAngle = baseAngle;
       this.activeWindow = activeWindow;
+      this.altActiveWindow = altActiveWindow;
       this.warningLead = warningLead;
       this.isActive = false;
       this.isArming = false;
@@ -1904,17 +2167,60 @@
       return u >= start || u <= end;
     }
 
-    isActiveAtCycleProgress(cycleProgress) {
-      const [start, end] = this.activeWindow;
+    getWindowForCycle(cycleNumber = 1) {
+      if (!this.altActiveWindow) return this.activeWindow;
+      return cycleNumber % 2 === 0 ? this.altActiveWindow : this.activeWindow;
+    }
+
+    getAngleAtTime(elapsed) {
+      const raw = elapsed / this.period + this.phaseOffset;
+      const u = ((raw % 1) + 1) % 1;
+      return this.baseAngle + this.direction * u * Math.PI * 2;
+    }
+
+    isActiveAtCycleProgress(cycleProgress, cycleNumber = 1) {
+      const [start, end] = this.getWindowForCycle(cycleNumber);
+      if (start <= 0 && end >= 1) return true;
       return this.isInCycleWindow(cycleProgress, start, end);
     }
 
-    updateForCycle(cycleProgress, dt) {
-      const [start, end] = this.activeWindow;
-      this.isActive = this.isInCycleWindow(cycleProgress, start, end);
+    checkPlayerCollisionAtTime(playerBox, elapsed, cycleProgress, cycleNumber = 1) {
+      if (!this.active || !playerBox) return false;
+      if (!this.isActiveAtCycleProgress(cycleProgress, cycleNumber)) return false;
 
-      const warnStart = ((start - this.warningLead) % 1 + 1) % 1;
-      this.isArming = !this.isActive && this.isInCycleWindow(cycleProgress, warnStart, start);
+      if (this.kind === "rotating") {
+        const px = playerBox.x + playerBox.width / 2;
+        const py = playerBox.y + playerBox.height / 2;
+        const dx = px - this.cx;
+        const dy = py - this.cy;
+        const dist = Math.hypot(dx, dy);
+        if (dist > this.beamLength + Math.min(playerBox.width, playerBox.height) * 0.42) {
+          return false;
+        }
+        const angle = this.getAngleAtTime(elapsed);
+        const pointAngle = Math.atan2(dy, dx);
+        let diff = ((pointAngle - angle + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
+        const angularPadding = dist > 16 ? Math.atan2(12, dist) : Math.PI;
+        return Math.abs(diff) <= this.beamSpread / 2 + angularPadding;
+      }
+
+      return checkSpriteCollision(playerBox, this);
+    }
+
+    updateForCycle(cycleProgress, dt, elapsed = 0, cycleNumber = 1) {
+      const [start, end] = this.getWindowForCycle(cycleNumber);
+      if (start <= 0 && end >= 1) {
+        this.isActive = true;
+        this.isArming = false;
+      } else {
+        this.isActive = this.isInCycleWindow(cycleProgress, start, end);
+        const warnStart = ((start - this.warningLead) % 1 + 1) % 1;
+        this.isArming = !this.isActive && this.isInCycleWindow(cycleProgress, warnStart, start);
+      }
+
+      if (this.kind === "rotating") {
+        this.currentAngle = this.getAngleAtTime(elapsed);
+      }
 
       this.scanPhase = (this.scanPhase + dt * 2.4) % 1;
       if (this.detectionPulse > 0) {
@@ -1928,6 +2234,62 @@
 
     draw(ctx) {
       if (!this.active) return;
+
+      if (this.kind === "rotating") {
+        const halfSpread = this.beamSpread / 2;
+        const startA = this.currentAngle - halfSpread;
+        const endA = this.currentAngle + halfSpread;
+        const pulse = 0.6 + 0.4 * Math.sin(this.scanPhase * Math.PI * 2);
+
+        ctx.save();
+        // Outer radar perimeter
+        ctx.strokeStyle = "rgba(248, 113, 113, 0.2)";
+        ctx.lineWidth = 1;
+        ctx.setLineDash([4, 5]);
+        ctx.beginPath();
+        ctx.arc(this.cx, this.cy, this.beamLength, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        if (this.isActive) {
+          const grad = ctx.createRadialGradient(
+            this.cx,
+            this.cy,
+            6,
+            this.cx,
+            this.cy,
+            this.beamLength
+          );
+          grad.addColorStop(0, `rgba(248, 113, 113, ${this.detectionPulse > 0 ? 0.65 : 0.42})`);
+          grad.addColorStop(1, `rgba(248, 113, 113, ${0.08 + 0.06 * pulse})`);
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.moveTo(this.cx, this.cy);
+          ctx.arc(this.cx, this.cy, this.beamLength, startA, endA);
+          ctx.closePath();
+          ctx.fill();
+
+          ctx.strokeStyle = this.detectionPulse > 0 ? "#fca5a5" : "rgba(248, 113, 113, 0.78)";
+          ctx.lineWidth = this.detectionPulse > 0 ? 2.5 : 1.5;
+          ctx.stroke();
+        }
+
+        // Radar emitter hub
+        ctx.fillStyle = "#0f172a";
+        ctx.strokeStyle = this.detectionPulse > 0 ? "#fca5a5" : "#f87171";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(this.cx, this.cy, 10, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = "#fca5a5";
+        ctx.font = "700 8px Consolas, monospace";
+        ctx.textAlign = "center";
+        ctx.fillText(this.id, this.cx, this.cy + 20);
+        ctx.restore();
+        return;
+      }
 
       ctx.save();
       const pulse = 0.6 + 0.4 * Math.sin(this.scanPhase * Math.PI * 2);
@@ -2735,7 +3097,7 @@
 
       const cycleElapsed = this.securityCycle ? this.securityCycle.elapsed : 0;
       for (const zone of this.detectionZones) {
-        zone.updateForCycle(this.state.cycleProgress, dt);
+        zone.updateForCycle(this.state.cycleProgress, dt, cycleElapsed, this.state.cycleNumber);
       }
 
       for (const hazard of this.hazards) {
@@ -2830,8 +3192,10 @@
           active: this.player.active
         };
 
+        const sampleCycleNum = Math.floor(sampleTime / cycleDuration) + 1;
+
         for (const zone of this.detectionZones) {
-          if (zone.active !== false && zone.isActiveAtCycleProgress(sampleProgress) && checkSpriteCollision(playerBox, zone)) {
+          if (zone.checkPlayerCollisionAtTime(playerBox, sampleTime, sampleProgress, sampleCycleNum)) {
             if (!hitMap.has(zone.id)) {
               hitMap.set(zone.id, { entity: zone, label: zone.label, id: zone.id });
             }
@@ -3542,6 +3906,7 @@
         });
         this.predictor.drawHazards(ctx, this.hazards, this.securityCycle.elapsed);
         this.predictor.drawMovingObstacles(ctx, this.movingObstacles, this.securityCycle.elapsed);
+        this.predictor.drawDetectionZones(ctx, this.detectionZones, this.securityCycle.elapsed);
       }
 
       if (this.securityCycle) {
