@@ -27,139 +27,78 @@
 
   /**
    * Level layout definitions.
-   * Phase 3 defines the single-screen Sector 01 environment with a starting position,
-   * exit position, walkable corridors, and solid security obstacles.
+   * Level 1 teaches security movement prediction with a clear two-step layout,
+   * static cover obstacles, one unified security cycle, and a visible exit.
    */
   const LEVEL_LAYOUTS = {
     1: {
-      name: "SECTOR 01 // LOBBY CORRIDORS",
+      name: "SECTOR 01 // TRAINING BAY",
       startZone: { x: 48, y: 230, width: 76, height: 80, label: "START" },
+      checkpointZone: { x: 462, y: 210, width: 36, height: 120, label: "STEP 2 GATE" },
       exitZone: { x: 836, y: 230, width: 76, height: 80, label: "EXIT" },
       walkablePaths: [
-        // Left entry hall & right extraction hall
-        { x: 24, y: 52, width: 156, height: 436 },
-        { x: 788, y: 52, width: 148, height: 436 },
-        // Three horizontal security corridors
-        { x: 180, y: 52, width: 608, height: 116 },
-        { x: 180, y: 214, width: 608, height: 112 },
-        { x: 180, y: 372, width: 608, height: 116 },
-        // Vertical cross-corridors
-        { x: 336, y: 168, width: 88, height: 204 },
-        { x: 556, y: 168, width: 88, height: 204 }
+        // Step 1 chamber (left)
+        { x: 24, y: 52, width: 438, height: 436 },
+        // Midpoint checkpoint bridge (Step 1 -> Step 2)
+        { x: 462, y: 210, width: 36, height: 120 },
+        // Step 2 chamber (right)
+        { x: 498, y: 52, width: 438, height: 436 }
+      ],
+      guideLines: [
+        { x1: 128, y1: 270, x2: 208, y2: 270 },
+        { x1: 280, y1: 120, x2: 430, y2: 240 },
+        { x1: 280, y1: 420, x2: 430, y2: 300 },
+        { x1: 502, y1: 270, x2: 830, y2: 270 }
+      ],
+      floorHints: [
+        { x: 244, y: 78, text: "STEP 1 // NAVIGATE STATIC COVER", color: "rgba(56, 189, 248, 0.72)" },
+        { x: 480, y: 196, text: "STEP 1 -> 2", color: "rgba(125, 211, 252, 0.8)" },
+        { x: 650, y: 72, text: "STEP 2 // OBSERVE & PREDICT ONE CYCLE", color: "rgba(251, 191, 36, 0.8)" },
+        { x: 650, y: 472, text: "PRESS [V] TO TOGGLE PREDICTOR GHOSTS", color: "rgba(148, 163, 184, 0.65)" }
       ],
       obstacles: [
         // Top and bottom perimeter walls
         { x: 24, y: 24, width: 912, height: 28, kind: "wall", label: "NORTH WALL" },
         { x: 24, y: 488, width: 912, height: 28, kind: "wall", label: "SOUTH WALL" },
-        // Interior dividing walls separating corridors
-        { x: 180, y: 168, width: 156, height: 46, kind: "wall", label: "PARTITION" },
-        { x: 180, y: 326, width: 156, height: 46, kind: "wall", label: "PARTITION" },
-        { x: 424, y: 168, width: 132, height: 46, kind: "server", label: "SERVER RACK" },
-        { x: 424, y: 326, width: 132, height: 46, kind: "server", label: "SERVER RACK" },
-        { x: 644, y: 168, width: 144, height: 46, kind: "wall", label: "PARTITION" },
-        { x: 644, y: 326, width: 144, height: 46, kind: "wall", label: "PARTITION" },
-        // Tactical cover obstacles inside corridors
-        { x: 452, y: 96, width: 72, height: 28, kind: "console", label: "CONSOLE" },
-        { x: 464, y: 254, width: 48, height: 32, kind: "pillar", label: "PILLAR" },
-        { x: 452, y: 416, width: 72, height: 28, kind: "console", label: "CONSOLE" }
+        // Two-step dividing bulkhead with central checkpoint doorway
+        { x: 462, y: 52, width: 36, height: 158, kind: "wall", label: "STEP DIVIDER" },
+        { x: 462, y: 330, width: 36, height: 158, kind: "wall", label: "STEP DIVIDER" },
+        // Step 1 static obstacles (cover & lane teaching)
+        { x: 216, y: 214, width: 52, height: 112, kind: "server", label: "SERVER RACK" },
+        { x: 344, y: 120, width: 64, height: 34, kind: "console", label: "CONSOLE" },
+        { x: 356, y: 376, width: 44, height: 44, kind: "pillar", label: "PILLAR" },
+        // Step 2 static cover pillars framing the security cycle lane
+        { x: 548, y: 140, width: 40, height: 40, kind: "pillar", label: "COVER PILLAR" },
+        { x: 548, y: 360, width: 40, height: 40, kind: "pillar", label: "COVER PILLAR" },
+        { x: 716, y: 120, width: 48, height: 76, kind: "server", label: "SERVER RACK" },
+        { x: 716, y: 344, width: 48, height: 76, kind: "server", label: "SERVER RACK" }
       ],
-      cycleDuration: 6.0,
+      cycleDuration: 5.0,
       patrols: [
         {
           id: "P-01",
           label: "PATROL DRONE A",
           pattern: "pingpong",
-          period: 3.0,
+          period: 5.0,
           phaseOffset: 0,
           width: 26,
           height: 26,
           waypoints: [
-            { x: 260, y: 62 },
-            { x: 260, y: 132 }
-          ]
-        },
-        {
-          id: "P-02",
-          label: "PATROL DRONE B",
-          pattern: "pingpong",
-          period: 3.0,
-          phaseOffset: 0.5,
-          width: 26,
-          height: 26,
-          waypoints: [
-            { x: 680, y: 62 },
-            { x: 680, y: 132 }
-          ]
-        },
-        {
-          id: "P-03",
-          label: "CORE ORBITER",
-          pattern: "loop",
-          period: 6.0,
-          phaseOffset: 0,
-          width: 26,
-          height: 26,
-          waypoints: [
-            { x: 426, y: 222 },
-            { x: 524, y: 222 },
-            { x: 524, y: 292 },
-            { x: 426, y: 292 }
-          ]
-        },
-        {
-          id: "P-04",
-          label: "SOUTH SWEEPER",
-          pattern: "pingpong",
-          period: 6.0,
-          phaseOffset: 0.25,
-          width: 26,
-          height: 26,
-          waypoints: [
-            { x: 210, y: 382 },
-            { x: 740, y: 382 }
+            { x: 638, y: 78 },
+            { x: 638, y: 434 }
           ]
         }
       ],
       detectionZones: [
         {
           id: "D-01",
-          label: "WEST MOTION GRID",
-          x: 344,
-          y: 174,
-          width: 72,
-          height: 34,
-          activeWindow: [0.05, 0.48],
-          warningLead: 0.06
-        },
-        {
-          id: "D-02",
-          label: "EAST MOTION GRID",
-          x: 564,
-          y: 332,
-          width: 72,
-          height: 34,
-          activeWindow: [0.55, 0.98],
-          warningLead: 0.06
-        },
-        {
-          id: "D-03",
-          label: "CORE SENSOR PAD",
-          x: 248,
-          y: 230,
-          width: 64,
-          height: 80,
-          activeWindow: [0.55, 0.98],
-          warningLead: 0.06
-        },
-        {
-          id: "D-04",
-          label: "EXTRACTION LASER",
-          x: 794,
-          y: 234,
-          width: 34,
-          height: 72,
-          activeWindow: [0.35, 0.68],
-          warningLead: 0.06
+          label: "EXIT GATE SENSOR",
+          x: 774,
+          y: 236,
+          width: 32,
+          height: 68,
+          activeWindow: [0.55, 0.94],
+          warningLead: 0.08
         }
       ]
     }
@@ -1147,10 +1086,13 @@
 
     getObjectiveSnapshot(state, player, startZone, exitZone) {
       if (state.mode === "STANDBY") {
-        return { text: "0/2 · START SHIFT", pct: 0, meter: "meter-amber" };
+        return { text: "0/3 · START SHIFT", pct: 0, meter: "meter-amber" };
       }
       if (!state.predictionLocked) {
-        return { text: "0/2 · PREDICT P-01", pct: 15, meter: "meter-cyan" };
+        return { text: "0/3 · PREDICT P-01", pct: 12, meter: "meter-cyan" };
+      }
+      if (state.hasCheckpoint && !state.step1Cleared) {
+        return { text: "1/3 · STEP 1 GATE", pct: 35, meter: "meter-cyan" };
       }
       if (!state.collisionActive) {
         let ratio = 0;
@@ -1158,13 +1100,15 @@
           const span = Math.max(1, exitZone.x - startZone.x);
           ratio = clamp((player.x - startZone.x) / span, 0, 1);
         }
+        const prefix = state.hasCheckpoint ? "2/3" : "1/2";
         return {
-          text: "1/2 · REACH EXIT",
-          pct: Math.round(50 + ratio * 50),
+          text: `${prefix} · STEP 2 EXIT`,
+          pct: Math.round(55 + ratio * 45),
           meter: "meter-amber"
         };
       }
-      return { text: "2/2 · CLEARED", pct: 100, meter: "meter-emerald" };
+      const totalLabel = state.hasCheckpoint ? "3/3" : "2/2";
+      return { text: `${totalLabel} · CLEARED`, pct: 100, meter: "meter-emerald" };
     }
 
     sync(state, { player, startZone, exitZone } = {}) {
@@ -1264,6 +1208,8 @@
         predictionFeedback: "",
         predictionFeedbackTimer: 0,
         targetUnitId: "P-01",
+        hasCheckpoint: false,
+        step1Cleared: false,
         detected: false,
         detectionCount: 0,
         activeZoneLabel: "",
@@ -1291,8 +1237,11 @@
       });
 
       this.startZone = null;
+      this.checkpointZone = null;
       this.exitZone = null;
       this.walkablePaths = [];
+      this.guideLines = [];
+      this.floorHints = [];
       this.obstacles = [];
       this.detectionZones = [];
       this.securityCycle = null;
@@ -1308,11 +1257,21 @@
       const layout = LEVEL_LAYOUTS[levelNumber] || LEVEL_LAYOUTS[1];
       this.currentLayoutName = layout.name;
       this.walkablePaths = layout.walkablePaths.map((rect) => ({ ...rect }));
+      this.guideLines = (layout.guideLines || []).map((line) => ({ ...line }));
+      this.floorHints = (layout.floorHints || []).map((hint) => ({ ...hint }));
 
       this.startZone = new Sprite({
         ...layout.startZone,
         color: "rgba(56, 189, 248, 0.18)"
       });
+
+      this.checkpointZone = layout.checkpointZone
+        ? new Sprite({
+            ...layout.checkpointZone,
+            color: "rgba(56, 189, 248, 0.14)"
+          })
+        : null;
+      this.state.hasCheckpoint = Boolean(this.checkpointZone);
 
       this.exitZone = new Sprite({
         ...layout.exitZone,
@@ -1338,6 +1297,7 @@
       const spawnY = this.startZone.y + (this.startZone.height - this.player.height) / 2;
       this.player.reset(spawnX, spawnY);
       this.state.collisionActive = false;
+      this.state.step1Cleared = false;
       this.state.atBoundary = false;
       this.state.obstacleContact = false;
       this.state.lastCollidedLabel = "";
@@ -1696,6 +1656,13 @@
         this.state.alertLevel = this.state.detectionCount > 0 ? "CAUTION" : "CLEAR";
       }
 
+      if (this.checkpointZone && !this.state.step1Cleared && this.player.collidesWith(this.checkpointZone)) {
+        this.state.step1Cleared = true;
+        this.state.score += 25;
+        this.state.predictionFeedback = "STEP 1 COMPLETE (+25)";
+        this.state.predictionFeedbackTimer = 1.6;
+      }
+
       const reachedExit = this.player.collidesWith(this.exitZone);
       if (reachedExit && !this.state.collisionActive && this.state.mode === "ACTIVE") {
         this.state.collisionActive = true;
@@ -1745,15 +1712,24 @@
         ctx.strokeRect(path.x, path.y, path.width, path.height);
       }
 
-      // Subtle dashed lane centerlines along main horizontal corridors
+      // Subtle dashed guide lines along the level's intended flow
       ctx.strokeStyle = "rgba(56, 189, 248, 0.14)";
       ctx.setLineDash([10, 10]);
       ctx.lineWidth = 1.5;
-      for (const laneY of [110, 270, 430]) {
+      for (const line of this.guideLines) {
         ctx.beginPath();
-        ctx.moveTo(160, laneY);
-        ctx.lineTo(808, laneY);
+        ctx.moveTo(line.x1, line.y1);
+        ctx.lineTo(line.x2, line.y2);
         ctx.stroke();
+      }
+      ctx.setLineDash([]);
+
+      // Floor teaching hints
+      ctx.font = "700 11px Consolas, monospace";
+      ctx.textAlign = "center";
+      for (const hint of this.floorHints) {
+        ctx.fillStyle = hint.color || "rgba(148, 163, 184, 0.7)";
+        ctx.fillText(hint.text, hint.x, hint.y);
       }
       ctx.restore();
     }
@@ -1966,6 +1942,11 @@
       this.drawScannerLine(ctx);
 
       this.drawZone(ctx, this.startZone, "#38bdf8", "START BAY");
+      if (this.checkpointZone) {
+        const cpColor = this.state.step1Cleared ? "#34d399" : "#38bdf8";
+        const cpLabel = this.state.step1Cleared ? "STEP 1 OK" : "STEP 2 GATE";
+        this.drawZone(ctx, this.checkpointZone, cpColor, cpLabel);
+      }
       this.drawZone(ctx, this.exitZone, "#34d399", "EXIT BAY");
 
       for (const zone of this.detectionZones) {
